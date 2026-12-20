@@ -6,8 +6,8 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 ## [Non publié]
 
 ### Modifié
-- La preuve couvre la règle SSH01 : reconnaissance du
-  mot-clé et constat rendu exactement quand la valeur vaut `yes`.
+- La preuve couvre toutes les règles d'une ligne de sshd (SSH01, SSH02, SSH04,
+  SSH06 à SSH15, GEN01) : constat rendu exactement quand la valeur le demande.
 
 ## [0.2.0] - 2026-12-20
 

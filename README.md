@@ -99,24 +99,30 @@ Les fonctions de lecture ont en plus une spécification fonctionnelle
 | `chercher` | rend la position du premier octet cherché avant `fin`, ou `fin` ; aucun avant |
 | `egal`, `egal_sans_casse` | vrai **si et seulement si** la portion vaut le mot, octet pour octet (casse ASCII ignorée pour la seconde) |
 | `commence_par` | vrai si et seulement si le mot tient avant `fin` et commence à la position donnée |
-| `position`, `position_sans_casse` | la position rendue est une vraie occurrence du mot dans la portion |
+| `position`, `position_sans_casse` | rend la **première** occurrence du mot dans la portion, ou signale qu'il n'y en a aucune |
+| `contient`, `contient_sans_casse` | vrai si et seulement si le mot apparaît dans la portion |
+| `nombre` | rend la valeur décimale des chiffres en tête de la portion, plafonnée au plus grand `u64` |
 | `minuscule` | égale la conversion ASCII de la spécification |
 | `sshd::retenir` | une option déjà vue garde sa valeur : sshd retient la première, l'analyse aussi |
 | `sshd::reconnaitre` | rend `PermitRootLogin` si et seulement si le mot-clé vaut `permitrootlogin`, casse ignorée |
-| `sshd::regle_root` | ajoute un constat SSH01 (ligne, portion) si et seulement si la valeur vaut `yes`, casse ignorée ; sinon ne change rien |
+| `sshd::controler` | pour chaque option, le constat exact de chaque règle d'une ligne (SSH01, SSH02, SSH04, SSH06 à SSH15, GEN01) : règle, ligne et portion, ajouté si et seulement si la valeur le demande (`yes`, `no`, `quiet`, `clientspecified`, un `1` dans `Protocol`, plus de 6 essais) ; rien pour les autres options |
+| `sshd::algorithmes` | SSH11 : un constat par algorithme de la liste (séparée par virgules ou blancs, préfixe `+` ou `^`) qui contient un fragment faible de la liste écrite dans la spécification, aucun pour un retrait (`-`) |
 
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
 construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
 échouer : une boucle qui ne progresse plus, une lecture après la fin, une
 comparaison qui saute le premier octet, une conversion de casse décalée, une
-ligne coupée sur `\r`, une option déjà vue qu'on écrase.
+ligne coupée sur `\r`, une option déjà vue qu'on écrase, une règle qui teste le
+mauvais mot ou rend la mauvaise portion, un fragment faible oublié, un
+séparateur ignoré.
 
 Ce que la preuve ne dit pas :
 
-- que les règles elles-mêmes sont **justes** ou **complètes** : seule SSH01
-  est spécifiée, du mot-clé au constat. Le découpage d'une ligne en mot-clé et
-  valeur (`lire_ligne`) et la boucle qui aiguille les lignes (`analyser`) ne le
-  sont pas encore. Cela relève des tests
+- que l'analyse entière est **juste** : les règles d'une ligne de sshd sont
+  spécifiées, mais pas encore le découpage d'une ligne en mot-clé et valeur
+  (`lire_ligne`), la boucle qui aiguille les lignes (`analyser`), les règles
+  sur la configuration entière (SSH03, SSH05, SSH16) ni celles de sudoers.
+  Cela relève des tests
   (`analyse/src/tests.rt`) et de la comparaison avec une seconde
   implémentation, écrite en Rust ordinaire (`reference/`) : le script
   `scripts/differentiel.py` les confronte sur des fichiers aléatoires, et
@@ -206,12 +212,13 @@ every function terminates, never panics, never overflows and never reads
 outside the input. The parsing primitives also have proved `ensures`: line end
 and byte search return the first match, comparisons are true exactly when the
 bytes match, a returned position is a real occurrence, an sshd option
-already seen keeps its first value, and rule SSH01 fires exactly when the
-recognised `PermitRootLogin` value is `yes`. Loop invariants and measures are in
+already seen keeps its first value, and every single-line sshd rule (SSH01,
+SSH02, SSH04, SSH06 to SSH15, GEN01) adds exactly the right finding, with its
+line and span, exactly when the option's value calls for it. Loop invariants and measures are in
 `analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.
 
-**What is not.** The proof does not yet link a file's lines to the findings,
-so it does not say the rules are right or complete: unit tests and a
+**What is not.** The proof does not yet cover line splitting, the loop that
+dispatches lines, the whole-file rules (SSH03, SSH05, SSH16) or sudoers: unit tests and a
 differential test against an independent plain-Rust
 implementation (`reference/`, `scripts/differentiel.py`) cover that. The
 `cli/` layer (file reading, includes, text and JSON output) is plain Rust and

@@ -3,10 +3,107 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from Rattle.analyse.types use Constat, Regle
+from Rattle.analyse.crate.needs use octets-nombre-chiffres-preserved-goal, octets-nombre-returns-goal, sshd-algorithmes-loop-p-preserved-goal
+from Rattle.analyse.specs use Algos, Faible, Si, constat, decimal, max64, nombre, separateur
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or
+from std.Path use ap, subst, sym, ◌∙◌
 
-pub ruleset default_tactic = (auto)
+-- La portion `t[i..fin]` commence par l'octet `c` de la position `i`.
+pub tranche : (t : List ℕ) (i fin c : ℕ) → i < fin → get_elem? t i ≡ Some c
+    → take (fin - i) (drop i t) ≡ c ∷ take (fin - (i + 1)) (drop (i + 1) t)
+tranche t i fin c lt at =
+  let d : drop i t ≡ c ∷ drop (i + 1) t = drop_next t i at in
+  let k : fin - i ≡ suc (fin - (i + 1)) = omega in
+  grind (d, k)
+
+-- Plafonner l'accumulateur ne change pas la valeur plafonnée.
+pub decimal-plafond : (l : List ℕ) (a b : ℕ) → min a max64 ≡ min b max64
+    → min (decimal a l) max64 ≡ min (decimal b l) max64
+decimal-plafond [] a b h = h
+decimal-plafond (c ∷ r) a b h =
+  let suite : min (a * 10 + (c - 48)) max64 ≡ min (b * 10 + (c - 48)) max64 = omega in
+  grind (decimal-plafond r (a * 10 + (c - 48)) (b * 10 + (c - 48)) suite)
+
+pub octets-nombre-chiffres-preserved {𝓁} : octets-nombre-chiffres-preserved-goal {𝓁}
+octets-nombre-chiffres-preserved known =
+  let t = known.args.texte.now in
+  let i = known.chiffres.i in
+  let f = known.if-limite-len.fin in
+  let c = known.element-texte.value in
+  let n = known.chiffres.n in
+  let coupe = tranche t i f c known.chiffres-test.is known.element-texte.is in
+  let pas : min (n * 10 + (c - 48)) max64 ≡ min known.saturating_add-n.result max64 =
+    grind (known.saturating_mul.ensures.value, known.saturating_add-n.ensures.value, known.wide_words) in
+  grind (coupe, decimal-plafond (take (f - (i + 1)) (drop (i + 1) t)) (n * 10 + (c - 48)) known.saturating_add-n.result pas,
+    known.chiffres.invariant)
+
+pub octets-nombre-returns {𝓁} : octets-nombre-returns-goal {𝓁}
+octets-nombre-returns known = grind (known.chiffres.invariant, known.after-chiffres.branch, tranche)
+
+-- L'octet lu par `get_elem?` est celui de `get_or`.
+pub octet-or : (t : List ℕ) (p x : ℕ) → get_elem? t p ≡ Some x → get_or t p 0 ≡ x
+octet-or t p x at =
+  let e = get_elem?-eq-get_or t 0 (at_bound t p at) in
+  grind (e, at)
+
+pub moins-suc : (a b : ℕ) → b < a → a - b ≡ suc (a - (b + 1))
+moins-suc a b lt = omega
+
+-- Un pas du modèle de SSH11 sur un séparateur, puis sur un autre octet.
+pub algos-sep : (k : ℕ) (t : List ℕ) (n d p : ℕ) (avant mid apres : List Constat)
+    → separateur (get_or t p 0) ≡ true
+    → Si (Faible t d p) (constat Regle.AlgorithmeFaible n d p) avant mid
+    → Algos k t n (p + 1) (p + 1) mid apres
+    → Algos (suc k) t n d p avant apres
+algos-sep k t n d p avant mid apres s si h =
+  rw (s) (elim si [
+      inl way ↦ inl (way.0, subst (λ m. Algos k t n (p + 1) (p + 1) m apres) way.1 h)
+    | inr way ↦ inr (way.0, subst (λ m. Algos k t n (p + 1) (p + 1) m apres) way.1 h) ])
+
+pub algos-non : (k : ℕ) (t : List ℕ) (n d p : ℕ) (avant apres : List Constat)
+    → separateur (get_or t p 0) ≡ false
+    → Algos k t n d (p + 1) avant apres
+    → Algos (suc k) t n d p avant apres
+algos-non k t n d p avant apres s h = rw (s) h
+
+pub sshd-algorithmes-loop-p-preserved {𝓁} : sshd-algorithmes-loop-p-preserved-goal {𝓁}
+sshd-algorithmes-loop-p-preserved known =
+  let (fl, df, n45, dp, pf, suite) = known.loop-p.invariant in
+  let t = known.args.texte.now in
+  let n = known.args.numero in
+  let fin = known.args.fin in
+  let p = known.loop-p.p in
+  let d = known.loop-p.d in
+  let cur = known.loop-p.constats in
+  let lt = known.loop-p-test.is in
+  let eq = moins-suc fin p lt in
+  let lu = octet-or t p known.element-texte-2.value known.element-texte-2.is in
+  let pp = known.p.is in
+  elim known.after-if-x-eq44.branch [
+      inl way ↦
+        let sep : separateur (get_or t p 0) ≡ true = elim way.after-if-x-eq44-2.branch [
+            inl w ↦ grind (lu, w.if-x-eq44.is)
+          | inr w ↦ grind (lu, w.est_blanc.ensures.value, w.if-est_blanc.is) ] in
+        let dd = way.d-is ∙ way.d.is in
+        (fl, df, n45, omega only (dd, pp), omega only (pp, lt),
+          λ apres h.
+            let h2 : Algos (fin - (p + 1)) t n (p + 1) (p + 1) way.borrow-algorithme.new apres =
+              grind (h, pp, dd, way.constats-is) in
+            suite apres (rw (eq) (algos-sep (fin - (p + 1)) t n d p cur way.borrow-algorithme.new apres sep
+              way.algorithme.ensures.value h2)))
+    | inr way ↦
+        let sep : separateur (get_or t p 0) ≡ false =
+          grind (lu, way.if-x-eq44.is, way.est_blanc.ensures.value, way.if-est_blanc.is) in
+        (fl, df, n45, omega only (way.d-is, pp, dp), omega only (pp, lt),
+          λ apres h.
+            let h2 : Algos (fin - (p + 1)) t n d (p + 1) cur apres = grind (h, pp, way.d-is, way.constats-is) in
+            suite apres (rw (eq) (algos-non (fin - (p + 1)) t n d p cur apres sep h2))) ]
+
+pub ruleset default_tactic = (auto, octet-or)

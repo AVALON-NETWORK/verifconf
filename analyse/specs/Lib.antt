@@ -4,7 +4,8 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from native.List use get_elem?
+from native.List use get_elem?, get_or
+from Rattle.analyse.types use Constat, Regle
 
 -- L'octet à la position `i`, s'il existe.
 abbrev pub octet : List ℕ → ℕ → Option ℕ
@@ -33,3 +34,115 @@ permitrootlogin = 112 ∷ 101 ∷ 114 ∷ 109 ∷ 105 ∷ 116 ∷ 114 ∷ 111 �
 
 abbrev pub yes : List ℕ
 yes = 121 ∷ 101 ∷ 115 ∷ []
+
+abbrev pub no : List ℕ
+no = 110 ∷ 111 ∷ []
+
+abbrev pub quiet : List ℕ
+quiet = 113 ∷ 117 ∷ 105 ∷ 101 ∷ 116 ∷ []
+
+abbrev pub clientspecified : List ℕ
+clientspecified = 99 ∷ 108 ∷ 105 ∷ 101 ∷ 110 ∷ 116 ∷ 115 ∷ 112 ∷ 101 ∷ 99 ∷ 105 ∷ 102 ∷ 105 ∷ 101 ∷ 100 ∷ []
+
+abbrev pub un : List ℕ
+un = 49 ∷ []
+
+-- `mot` commence à `k` dans `t[debut..fin]`.
+abbrev pub Ici : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+Ici t debut fin mot k = (debut ≤ k) × (k + length mot ≤ fin) × Egal t k (k + length mot) mot
+
+-- `mot` ne commence nulle part avant `r` dans `t[debut..fin]`.
+abbrev pub AbsentAvant : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+AbsentAvant t debut fin mot r = (k : ℕ) → k < r → ¬ Ici t debut fin mot k
+
+-- La portion valide `t[debut..fin]` contient `mot`.
+abbrev pub Contient : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Contient t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × ¬ AbsentAvant t debut fin mot (fin + 1)
+
+-- Les mêmes, sans tenir compte de la casse.
+abbrev pub IciSansCasse : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+IciSansCasse t debut fin mot k = (debut ≤ k) × (k + length mot ≤ fin) × EgalSansCasse t k (k + length mot) mot
+
+abbrev pub AbsentAvantSansCasse : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+AbsentAvantSansCasse t debut fin mot r = (k : ℕ) → k < r → ¬ IciSansCasse t debut fin mot k
+
+abbrev pub ContientSansCasse : List ℕ → ℕ → ℕ → List ℕ → Type 0
+ContientSansCasse t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × ¬ AbsentAvantSansCasse t debut fin mot (fin + 1)
+
+-- Un constat.
+abbrev pub constat : Regle → ℕ → ℕ → ℕ → Constat
+constat r n a b = record { regle = r; ligne = n; debut = a; fin = b; }
+
+-- Effet d'une règle : le constat `c` est ajouté quand `P` tient, sinon rien ne change.
+abbrev pub Si : Type 0 → Constat → List Constat → List Constat → Type 0
+Si P c avant apres = (P × (apres ≡ avant ++ [ c ])) ⊎ (¬ P × (apres ≡ avant))
+
+-- Le plus grand u64.
+abbrev pub max64 : ℕ
+max64 = 18446744073709551615
+
+-- La valeur décimale des chiffres en tête de `l`, ajoutée à `acc`.
+abbrev pub decimal : ℕ → List ℕ → ℕ
+decimal acc [] = acc
+decimal acc (c ∷ r) = cond (leb 48 c && leb c 57) (decimal (acc * 10 + (c - 48)) r) acc
+
+-- Le nombre décimal en tête de `t[debut..limite]` (portion ramenée au texte),
+-- plafonné au plus grand u64.
+abbrev pub nombre : List ℕ → ℕ → ℕ → ℕ
+nombre t debut limite = min (decimal 0 (take (min limite (length t) - debut) (drop debut t))) max64
+
+-- Blanc ASCII : espace, tabulation, retour chariot, tabulation verticale, saut de page.
+abbrev pub blanc : ℕ → Bool
+blanc b = eqb b 32 || eqb b 9 || eqb b 13 || eqb b 11 || eqb b 12
+
+-- Ce qui sépare deux algorithmes d'une liste : une virgule ou un blanc.
+abbrev pub separateur : ℕ → Bool
+separateur b = eqb b 44 || blanc b
+
+-- Les fragments faibles, dans l'ordre de `FAIBLES` : -cbc, arcfour, 3des,
+-- blowfish, cast128, hmac-md5, hmac-sha1, umac-64, hmac-ripemd160,
+-- diffie-hellman-group1-sha1, diffie-hellman-group14-sha1,
+-- diffie-hellman-group-exchange-sha1, ssh-dss.
+abbrev pub faibles : List (List ℕ)
+faibles =
+  (45 ∷ 99 ∷ 98 ∷ 99 ∷ [])
+  ∷ (97 ∷ 114 ∷ 99 ∷ 102 ∷ 111 ∷ 117 ∷ 114 ∷ [])
+  ∷ (51 ∷ 100 ∷ 101 ∷ 115 ∷ [])
+  ∷ (98 ∷ 108 ∷ 111 ∷ 119 ∷ 102 ∷ 105 ∷ 115 ∷ 104 ∷ [])
+  ∷ (99 ∷ 97 ∷ 115 ∷ 116 ∷ 49 ∷ 50 ∷ 56 ∷ [])
+  ∷ (104 ∷ 109 ∷ 97 ∷ 99 ∷ 45 ∷ 109 ∷ 100 ∷ 53 ∷ [])
+  ∷ (104 ∷ 109 ∷ 97 ∷ 99 ∷ 45 ∷ 115 ∷ 104 ∷ 97 ∷ 49 ∷ [])
+  ∷ (117 ∷ 109 ∷ 97 ∷ 99 ∷ 45 ∷ 54 ∷ 52 ∷ [])
+  ∷ (104 ∷ 109 ∷ 97 ∷ 99 ∷ 45 ∷ 114 ∷ 105 ∷ 112 ∷ 101 ∷ 109 ∷ 100 ∷ 49 ∷ 54 ∷ 48 ∷ [])
+  ∷ (100 ∷ 105 ∷ 102 ∷ 102 ∷ 105 ∷ 101 ∷ 45 ∷ 104 ∷ 101 ∷ 108 ∷ 108 ∷ 109 ∷ 97 ∷ 110 ∷ 45 ∷ 103 ∷ 114 ∷ 111 ∷ 117 ∷ 112 ∷ 49 ∷ 45 ∷ 115 ∷ 104 ∷ 97 ∷ 49 ∷ [])
+  ∷ (100 ∷ 105 ∷ 102 ∷ 102 ∷ 105 ∷ 101 ∷ 45 ∷ 104 ∷ 101 ∷ 108 ∷ 108 ∷ 109 ∷ 97 ∷ 110 ∷ 45 ∷ 103 ∷ 114 ∷ 111 ∷ 117 ∷ 112 ∷ 49 ∷ 52 ∷ 45 ∷ 115 ∷ 104 ∷ 97 ∷ 49 ∷ [])
+  ∷ (100 ∷ 105 ∷ 102 ∷ 102 ∷ 105 ∷ 101 ∷ 45 ∷ 104 ∷ 101 ∷ 108 ∷ 108 ∷ 109 ∷ 97 ∷ 110 ∷ 45 ∷ 103 ∷ 114 ∷ 111 ∷ 117 ∷ 112 ∷ 45 ∷ 101 ∷ 120 ∷ 99 ∷ 104 ∷ 97 ∷ 110 ∷ 103 ∷ 101 ∷ 45 ∷ 115 ∷ 104 ∷ 97 ∷ 49 ∷ [])
+  ∷ (115 ∷ 115 ∷ 104 ∷ 45 ∷ 100 ∷ 115 ∷ 115 ∷ [])
+  ∷ []
+
+-- L'algorithme `t[d..p]` contient l'un des fragments faibles de `FAIBLES`.
+abbrev pub Faible : List ℕ → ℕ → ℕ → Type 0
+Faible t d p = (k : ℕ) × (w : List ℕ) × (get_elem? faibles k ≡ Some w) × ContientSansCasse t d p w
+
+-- Les constats SSH11 d'une liste d'algorithmes lue octet par octet : `p` est
+-- la position lue, `d` le début de l'algorithme en cours, et il reste
+-- `reste` octets avant la fin de la liste. Un algorithme faible donne un
+-- constat sur toute son étendue.
+abbrev pub Algos : ℕ → List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Algos zero t n d p avant apres = Si (Faible t d p) (constat Regle.AlgorithmeFaible n d p) avant apres
+Algos (suc reste) t n d p avant apres = elim (separateur (get_or t p 0)) [
+    true ↦ ((Faible t d p) × Algos reste t n (p + 1) (p + 1) (avant ++ [ constat Regle.AlgorithmeFaible n d p ]) apres)
+        ⊎ (¬ (Faible t d p) × Algos reste t n (p + 1) (p + 1) avant apres)
+  | false ↦ Algos reste t n d (p + 1) avant apres ]
+
+-- Le début de la liste après un préfixe `+` ou `^`.
+abbrev pub depart : List ℕ → ℕ → ℕ
+depart t debut = cond (eqb (get_or t debut 0) 43 || eqb (get_or t debut 0) 94) (debut + 1) debut
+
+-- SSH11 sur la valeur `t[debut..fin]` : rien pour une valeur vide, invalide ou
+-- un retrait (`-`), sinon les constats de la liste.
+abbrev pub Algorithmes : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Algorithmes t n debut fin avant apres =
+  ((fin ≤ length t) × (debut < fin) × (get_or t debut 0 ≢ 45)
+      × Algos (fin - depart t debut) t n (depart t debut) (depart t debut) avant apres)
+  ⊎ (¬ ((fin ≤ length t) × (debut < fin) × (get_or t debut 0 ≢ 45)) × (apres ≡ avant))

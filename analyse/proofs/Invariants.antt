@@ -4,8 +4,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.analyse.crate.given use
-    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-lire_ligne-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-commande-given, sudoers-echappement-given
-from Rattle.analyse.specs use Egal, Sans, minuscule, octet
+    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-lire_ligne-given, sshd-algorithme-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-commande-given, sudoers-echappement-given
+from Rattle.analyse.specs use Algos, ContientSansCasse, faibles, depart, decimal, max64, nombre, AbsentAvant, AbsentAvantSansCasse, Egal, Sans, minuscule, octet
+from Rattle.analyse.types use Constat
+from native.List use get_elem?, get_or
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -26,13 +28,13 @@ octets-egal_sans_casse = record {
 
 abbrev pub octets-position {𝓁} : octets-position-given {𝓁, _}
 octets-position = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1);
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1) × AbsentAvant now.texte.now now.debut now.fin now.mot.now now.i;
   loop-i-measure = λ now. now.dernier + 1 - now.i;
 }
 
 abbrev pub octets-position_sans_casse {𝓁} : octets-position_sans_casse-given {𝓁, _}
 octets-position_sans_casse = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1);
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1) × AbsentAvantSansCasse now.texte.now now.debut now.fin now.mot.now now.i;
   loop-i-measure = λ now. now.dernier + 1 - now.i;
 }
 
@@ -92,7 +94,8 @@ sudoers-rogner = record {
 
 abbrev pub octets-nombre {𝓁} : octets-nombre-given {𝓁, _}
 octets-nombre = record {
-  chiffres = λ now. now.fin ≤ length now.texte.now;
+  chiffres = λ now. (now.fin ≡ min now.limite (length now.texte.now)) × (now.n ≤ max64)
+      × (nombre now.texte.now now.debut now.limite ≡ min (decimal now.n (take (now.fin - now.i) (drop now.i now.texte.now))) max64);
   chiffres-measure = λ now. now.fin - now.i;
 }
 
@@ -110,14 +113,20 @@ sshd-lire_ligne = record {
   loop-b-measure = λ now. now.fin_valeur - now.b;
 }
 
+abbrev pub sshd-algorithme {𝓁} : sshd-algorithme-given {𝓁, _}
+sshd-algorithme = record {
+  loop-k = λ now. (now.constats.old ≡ now.args.constats.old)
+      × ((m : ℕ) → (w : List ℕ) → m < now.k → get_elem? faibles m ≡ Some w → ¬ ContientSansCasse now.texte.now now.d now.p w);
+  loop-k-measure = λ now. 13 - now.k;
+}
+
 abbrev pub sshd-algorithmes {𝓁} : sshd-algorithmes-given {𝓁, _}
 sshd-algorithmes = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.i ≤ now.fin + 1);
-  loop-i-measure = λ now. now.fin + 1 - now.i;
-  loop-j = λ now. (now.i < now.fin) × (now.i ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-j-measure = λ now. now.fin - now.j;
-  loop-k = λ now. (now.k ≤ 13) × (now.i < now.fin) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-k-measure = λ now. 13 - now.k;
+  loop-p = λ now. (now.fin ≤ length now.texte.now) × (now.debut < now.fin) × (get_or now.texte.now now.debut 0 ≢ 45)
+      × (now.d ≤ now.p) × (now.p ≤ now.fin)
+      × ((apres : List Constat) → Algos (now.fin - now.p) now.texte.now now.numero now.d now.p now.constats.old apres
+          → Algos (now.fin - depart now.texte.now now.debut) now.texte.now now.numero (depart now.texte.now now.debut) (depart now.texte.now now.debut) now.args.constats.old apres);
+  loop-p-measure = λ now. now.fin - now.p;
 }
 
 abbrev pub sshd-analyser {𝓁} : sshd-analyser-given {𝓁, _}
