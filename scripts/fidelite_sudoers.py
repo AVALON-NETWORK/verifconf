@@ -86,12 +86,13 @@ def echappement(chemin):
 
 def commande(c, codes, setenv):
     """Règles d'une commande ; rend vrai si SUD11 s'y applique."""
-    texte = c.get("command")
-    if texte is None:
-        return False
     if c.get("negated"):
         codes["SUD10"] += 1
         return False
+    texte = c.get("command")
+    if texte is None:
+        # Un alias de commandes : contrôlé à sa définition, mais SETENV s'y applique.
+        return setenv
     nom = texte.split()[0]
     if texte == "ALL" or nom == "sudoedit":
         return setenv
