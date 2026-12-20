@@ -4,3 +4,25 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?
+
+-- L'octet à la position `i`, s'il existe.
+abbrev pub octet : List ℕ → ℕ → Option ℕ
+octet t i = get_elem? t i
+
+-- Aucun octet `b` dans `t[debut..fin]`.
+abbrev pub Sans : List ℕ → ℕ → ℕ → ℕ → Type 0
+Sans t b debut fin = (k : ℕ) → debut ≤ k → k < fin → octet t k ≢ Some b
+
+-- `t[debut..fin]` vaut `mot`, octet pour octet.
+abbrev pub Egal : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Egal t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × (fin - debut ≡ length mot) × ((i : ℕ) → i < length mot → octet t (debut + i) ≡ octet mot i)
+
+-- Minuscule ASCII.
+abbrev pub minuscule : ℕ → ℕ
+minuscule b = cond (leb 65 b && leb b 90) (b + 32) b
+
+-- `t[debut..fin]` vaut `mot` sans tenir compte de la casse ASCII.
+abbrev pub EgalSansCasse : List ℕ → ℕ → ℕ → List ℕ → Type 0
+EgalSansCasse t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × (fin - debut ≡ length mot) × ((i : ℕ) → (x : ℕ) → octet t (debut + i) ≡ Some x → i < length mot → Some (minuscule x) ≡ octet mot i)
+

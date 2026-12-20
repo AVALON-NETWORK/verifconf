@@ -2,7 +2,8 @@
 
 Un vérificateur de `sshd_config` et de `sudoers` dont l'analyse est prouvée
 par [Rattle](https://github.com/anthropics/rattle) : elle se termine sur
-n'importe quel fichier, sans panique, débordement ni accès hors bornes.
+n'importe quel fichier, sans panique, débordement ni accès hors bornes, et
+ses fonctions de lecture font exactement ce que dit leur spécification.
 · [English below](#english)
 
 ```text
@@ -58,10 +59,24 @@ ligne se prolonge par `\`, `#1000` est un uid et non un commentaire, les
 sudo verifconf                          # /etc/ssh/sshd_config et /etc/sudoers, inclusions comprises
 verifconf sshd ./sshd_config            # un fichier, genre imposé
 verifconf sudoers ./sudoers.d/deploy
+sudo sshd -T | verifconf -              # la configuration que sshd applique vraiment
+sudo sshd -T -C user=alice,host=poste,addr=192.0.2.10 | verifconf -   # avec les blocs Match
+verifconf --json /etc/ssh/sshd_config   # sortie JSON, pour une CI ou un script
 ```
 
 Code de sortie : 0 sans constat moyen ni élevé, 1 sinon, 2 sur une erreur de
 lecture. Sans genre imposé, un chemin qui contient `sudoers` est lu comme sudoers, tout autre comme sshd. Un constat sur le fichier entier (SSH03) n'a pas de numéro de ligne.
+
+`-` lit l'entrée standard. Avec `sshd -T`, l'analyse porte sur la
+configuration effective : valeurs par défaut de la version installée,
+inclusions résolues et, avec `-C`, blocs `Match` appliqués. Elle montre donc
+aussi les algorithmes faibles qu'OpenSSH garde par défaut et qu'aucune ligne du
+fichier ne nomme.
+
+`--json` écrit un tableau d'objets
+`{"fichier", "ligne", "code", "gravite", "message", "extrait"}` ; `gravite`
+vaut `info`, `faible`, `moyenne` ou `elevee`, `ligne` vaut 0 pour un constat
+sur le fichier entier. Le code de sortie ne change pas.
 
 ## Ce qui est prouvé, et ce qui ne l'est pas
 
@@ -73,19 +88,38 @@ d'octets en entrée, que chacune de ses fonctions :
 - ne déborde sur aucune opération entière ;
 - ne lit aucun octet hors du texte, et rend des positions qui y restent.
 
+Les fonctions de lecture ont en plus une spécification fonctionnelle
+(`ensures`), prouvée elle aussi, sur les définitions de `analyse/specs/Lib.antt` :
+
+| Fonction | Ce qui est prouvé |
+|---|---|
+| `fin_de_ligne` | rend la position du premier `\n` à partir de `debut`, ou la fin du texte |
+| `chercher` | rend la position du premier octet cherché avant `fin`, ou `fin` ; aucun avant |
+| `egal`, `egal_sans_casse` | vrai **si et seulement si** la portion vaut le mot, octet pour octet (casse ASCII ignorée pour la seconde) |
+| `commence_par` | vrai si et seulement si le mot tient avant `fin` et commence à la position donnée |
+| `position`, `position_sans_casse` | la position rendue est une vraie occurrence du mot dans la portion |
+| `minuscule` | égale la conversion ASCII de la spécification |
+| `sshd::retenir` | une option déjà vue garde sa valeur : sshd retient la première, l'analyse aussi |
+
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
-construction (`bazel build`) qui réussit vaut preuve ; un défaut planté (une
-boucle qui ne progresse plus, une lecture après la fin) la fait échouer.
+construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
+échouer : une boucle qui ne progresse plus, une lecture après la fin, une
+comparaison qui saute le premier octet, une conversion de casse décalée, une
+ligne coupée sur `\r`, une option déjà vue qu'on écrase.
 
 Ce que la preuve ne dit pas :
 
-- que les règles sont **justes** ou **complètes**. Cela relève des tests
+- que les règles elles-mêmes sont **justes** ou **complètes** : les
+  primitives sont spécifiées, mais pas encore le lien entre une ligne du
+  fichier et les constats rendus. Cela relève des tests
   (`analyse/src/tests.rt`) et de la comparaison avec une seconde
   implémentation, écrite en Rust ordinaire (`reference/`) : le script
   `scripts/differentiel.py` les confronte sur des fichiers aléatoires, et
   elles doivent rendre exactement la même sortie ;
-- rien sur `cli/` : la lecture des fichiers, le suivi des inclusions et
-  l'affichage sont en dialecte Rust, non prouvés, et volontairement minces.
+- rien sur `cli/` : la lecture des fichiers, le suivi des inclusions,
+  l'affichage et la sortie JSON sont en dialecte Rust, non prouvés, et
+  volontairement minces. Le test différentiel les compare quand même à la
+  référence, par chemin, en JSON et sur l'entrée standard.
 
 Un fichier propre ne veut pas dire un serveur sûr : `verifconf` lit la
 configuration, pas l'état du système (`sshd -T` donne la configuration
@@ -116,6 +150,7 @@ scripts/differentiel.py reference/target/release/verifconf-reference bazel-bin/c
 |---|---|
 | `analyse/` | l'analyse, prouvée `#![total]` : octets, sshd, sudoers, tests |
 | `analyse/proofs/` | invariants, mesures et tactique |
+| `analyse/specs/` | définitions des spécifications fonctionnelles |
 | `cli/` | le programme : arguments, fichiers, inclusions, affichage |
 | `reference/` | la même analyse en Rust ordinaire, oracle du test différentiel |
 | `scripts/` | test différentiel |
@@ -130,7 +165,8 @@ MIT, voir [LICENSE](LICENSE).
 
 A `sshd_config` and `sudoers` checker whose analysis is proved by
 [Rattle](https://github.com/anthropics/rattle): for any input bytes, it
-terminates with no panic, no integer overflow and no out-of-bounds access.
+terminates with no panic, no integer overflow and no out-of-bounds access, and
+its parsing primitives meet a functional specification.
 
 It reports 16 sshd rules (root login by password, password authentication
 left on or reopened through PAM, user environment, weak algorithms, SSH 1,
@@ -144,19 +180,29 @@ Messages are in French; codes are stable.
 ```sh
 sudo verifconf                 # /etc/ssh/sshd_config and /etc/sudoers, with includes
 verifconf sshd ./sshd_config
+sudo sshd -T | verifconf -     # the effective configuration, defaults included
+verifconf --json /etc/ssh/sshd_config
 ```
 
 Exit status: 0 with no medium or high finding, 1 otherwise, 2 on a read error.
+`-` reads standard input; `sshd -T -C user=…,host=…,addr=…` applies `Match`
+blocks. `--json` prints an array of
+`{"fichier", "ligne", "code", "gravite", "message", "extrait"}` objects.
 
 **What is proved.** The `analyse/` crate is `#![total]`: Rattle proves that
 every function terminates, never panics, never overflows and never reads
-outside the input. Loop invariants and measures are in
-`analyse/proofs/Invariants.antt`.
+outside the input. The parsing primitives also have proved `ensures`: line end
+and byte search return the first match, comparisons are true exactly when the
+bytes match, a returned position is a real occurrence, and an sshd option
+already seen keeps its first value. Loop invariants and measures are in
+`analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.
 
-**What is not.** The proof does not say the rules are right or complete: unit
-tests and a differential test against an independent plain-Rust
+**What is not.** The proof does not yet link a file's lines to the findings,
+so it does not say the rules are right or complete: unit tests and a
+differential test against an independent plain-Rust
 implementation (`reference/`, `scripts/differentiel.py`) cover that. The
-`cli/` layer (file reading, includes, output) is plain Rust and not proved.
+`cli/` layer (file reading, includes, text and JSON output) is plain Rust and
+not proved.
 
 **Build.** With Rattle built locally, put
 `common --override_module=rattle=/path/to/rattle/rattle` in `user.bazelrc`,

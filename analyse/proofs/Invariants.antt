@@ -4,7 +4,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.analyse.crate.given use
-    octets-egal-given, octets-egal_sans_casse-given, octets-contient-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-lire_ligne-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-commande-given, sudoers-echappement-given
+    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-lire_ligne-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-commande-given, sudoers-echappement-given
+from Rattle.analyse.specs use Egal, Sans, minuscule, octet
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -13,25 +14,31 @@ from RattleGenerated.Prelude use
 
 abbrev pub octets-egal {𝓁} : octets-egal-given {𝓁, _}
 octets-egal = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (now.fin - now.debut ≡ length now.mot.now) × (now.i ≤ length now.mot.now);
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (now.fin - now.debut ≡ length now.mot.now) × (now.i ≤ length now.mot.now) × ((k : ℕ) → k < now.i → octet now.texte.now (now.debut + k) ≡ octet now.mot.now k);
   loop-i-measure = λ now. length now.mot - now.i;
 }
 
 abbrev pub octets-egal_sans_casse {𝓁} : octets-egal_sans_casse-given {𝓁, _}
 octets-egal_sans_casse = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (now.fin - now.debut ≡ length now.mot.now) × (now.i ≤ length now.mot.now);
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (now.fin - now.debut ≡ length now.mot.now) × (now.i ≤ length now.mot.now) × ((k : ℕ) → (x : ℕ) → octet now.texte.now (now.debut + k) ≡ Some x → k < now.i → Some (minuscule x) ≡ octet now.mot.now k);
   loop-i-measure = λ now. length now.mot - now.i;
 }
 
-abbrev pub octets-contient {𝓁} : octets-contient-given {𝓁, _}
-octets-contient = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.i ≤ now.dernier + 1);
+abbrev pub octets-position {𝓁} : octets-position-given {𝓁, _}
+octets-position = record {
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1);
+  loop-i-measure = λ now. now.dernier + 1 - now.i;
+}
+
+abbrev pub octets-position_sans_casse {𝓁} : octets-position_sans_casse-given {𝓁, _}
+octets-position_sans_casse = record {
+  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.debut ≤ now.fin) × (length now.mot.now ≤ now.fin - now.debut) × (now.dernier ≡ now.fin - length now.mot.now) × (now.debut ≤ now.i) × (now.i ≤ now.dernier + 1);
   loop-i-measure = λ now. now.dernier + 1 - now.i;
 }
 
 abbrev pub octets-fin_de_ligne {𝓁} : octets-fin_de_ligne-given {𝓁, _}
 octets-fin_de_ligne = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ length now.texte.now) × Sans now.texte.now 10 now.debut now.i;
   loop-i-measure = λ now. length now.texte - now.i;
 }
 
@@ -49,7 +56,7 @@ octets-fin_mot = record {
 
 abbrev pub octets-chercher {𝓁} : octets-chercher-given {𝓁, _}
 octets-chercher = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now) × Sans now.texte.now now.cible now.debut now.i;
   loop-i-measure = λ now. now.fin - now.i;
 }
 

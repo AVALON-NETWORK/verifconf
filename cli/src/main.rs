@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! verifconf [sshd|sudoers] FICHIER… : affiche les constats, un par ligne.
+//! verifconf [--json] [sshd|sudoers] FICHIER… : affiche les constats, un par
+//! ligne, ou un tableau JSON. `-` lit l'entrée standard (`sshd -T | verifconf -`).
 //! Sans argument : /etc/ssh/sshd_config et /etc/sudoers, inclusions comprises.
 //! Code de sortie : 0 sans constat moyen ou élevé, 1 sinon, 2 sur une erreur.
 
@@ -30,6 +31,32 @@ fn libelle(g: Gravite) -> &'static str {
     }
 }
 
+/// La gravité en ASCII, pour la sortie JSON.
+fn cle(g: Gravite) -> &'static str {
+    match g {
+        Gravite::Info => "info",
+        Gravite::Faible => "faible",
+        Gravite::Moyenne => "moyenne",
+        Gravite::Elevee => "elevee",
+    }
+}
+
+/// Une chaîne JSON : guillemets, barres obliques inverses et caractères de
+/// contrôle échappés.
+fn json(s: &str) -> String {
+    let mut r = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => r.push_str("\\\""),
+            '\\' => r.push_str("\\\\"),
+            c if (c as u32) < 0x20 => r.push_str(&format!("\\u{:04x}", c as u32)),
+            c => r.push(c),
+        }
+    }
+    r.push('"');
+    r
+}
+
 fn extrait(texte: &[u8], c: &Constat) -> String {
     let fin = c.fin.min(texte.len()).min(c.debut.saturating_add(80));
     let debut = c.debut.min(fin);
@@ -42,16 +69,20 @@ fn extrait(texte: &[u8], c: &Constat) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("usage : verifconf [sshd|sudoers] FICHIER…");
+        println!("usage : verifconf [--json] [sshd|sudoers] FICHIER…");
         println!("sans argument : /etc/ssh/sshd_config et /etc/sudoers, inclusions comprises");
+        println!("FICHIER - : l'entrée standard, par exemple sshd -T | verifconf -");
         return ExitCode::SUCCESS;
     }
     let mut force = None;
+    let mut en_json = false;
+    let mut objets: Vec<String> = Vec::new();
     let mut fichiers = Vec::new();
     for a in &args {
         match a.as_str() {
             "sshd" => force = Some(Genre::Sshd),
             "sudoers" => force = Some(Genre::Sudoers),
+            "--json" => en_json = true,
             _ => fichiers.push(a.clone()),
         }
     }
@@ -85,13 +116,29 @@ fn main() -> ExitCode {
         for c in &constats {
             let g = gravite(c.regle);
             pire = pire.max(rang(g));
+            let x = extrait(&a.texte, c);
+            if en_json {
+                let (fichier, ligne) = if c.ligne == 0 {
+                    (f.as_str(), 0)
+                } else {
+                    a.origine(c.ligne)
+                };
+                objets.push(format!(
+                    "{{\"fichier\":{},\"ligne\":{ligne},\"code\":\"{}\",\"gravite\":\"{}\",\"message\":{},\"extrait\":{}}}",
+                    json(fichier),
+                    code(c.regle),
+                    cle(g),
+                    json(message(c.regle)),
+                    json(&x)
+                ));
+                continue;
+            }
             let lieu = if c.ligne == 0 {
                 f.clone()
             } else {
                 let (fichier, ligne) = a.origine(c.ligne);
                 format!("{fichier}:{ligne}")
             };
-            let x = extrait(&a.texte, c);
             let suite = if x.is_empty() {
                 String::new()
             } else {
@@ -99,6 +146,9 @@ fn main() -> ExitCode {
             };
             println!("{lieu}: {} {} {}{suite}", libelle(g), code(c.regle), message(c.regle));
         }
+    }
+    if en_json {
+        println!("[{}]", objets.join(",\n "));
     }
     if erreur {
         ExitCode::from(2)

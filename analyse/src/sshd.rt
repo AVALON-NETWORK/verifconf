@@ -12,6 +12,8 @@ use crate::octets::{
 };
 use crate::{Constat, Regle};
 
+ghost { from native.List use get_elem?, set };
+
 /// Les options que l'analyse connaît.
 #[derive(Clone, Copy)]
 pub enum Cle {
@@ -301,6 +303,23 @@ pub struct Vue {
     pub ligne: Ligne,
 }
 
+/// Retient la première occurrence d'une option : une option déjà vue garde
+/// sa valeur, comme dans sshd. Rend vrai si `vue` est retenue.
+fn retenir(vues: &mut [Option<Vue>; NOMBRE], k: usize, vue: Vue) -> bool
+    requires { k < 21 }
+    ensures {
+        ((result ≡ false) × (vues.new ≡ vues.old) × (get_elem? vues.old k ≢ Some None))
+            ⊎ ((result ≡ true) × (get_elem? vues.old k ≡ Some None) × (vues.new ≡ set vues.old k (Some vue)))
+    }
+{
+    if vues[k].is_none() {
+        vues[k] = Some(vue);
+        true
+    } else {
+        false
+    }
+}
+
 pub fn analyser(texte: &[u8]) -> Vec<Constat> {
     let mut constats = Vec::new();
     let mut vues: [Option<Vue>; NOMBRE] = [None; NOMBRE];
@@ -318,8 +337,7 @@ pub fn analyser(texte: &[u8]) -> Vec<Constat> {
                     let k = indice(c);
                     if dans_match {
                         controler(texte, numero, &l, &mut constats);
-                    } else if vues[k].is_none() {
-                        vues[k] = Some(Vue { numero, ligne: l });
+                    } else if retenir(&mut vues, k, Vue { numero, ligne: l }) {
                         controler(texte, numero, &l, &mut constats);
                     } else if k == indice(Cle::Include) {
                         controler(texte, numero, &l, &mut constats);

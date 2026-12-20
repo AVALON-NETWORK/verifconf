@@ -64,7 +64,14 @@ pub enum Genre {
 }
 
 pub fn assembler(chemin: &Path, genre: Genre) -> std::io::Result<Assemblage> {
-    let texte = std::fs::read(chemin)?;
+    // `-` : l'entrée standard, par exemple la sortie de `sshd -T`.
+    let texte = if chemin == Path::new("-") {
+        let mut t = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut t)?;
+        t
+    } else {
+        std::fs::read(chemin)?
+    };
     let mut a = Assemblage {
         texte: Vec::new(),
         morceaux: Vec::new(),

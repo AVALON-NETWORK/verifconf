@@ -3,7 +3,7 @@
 """Compare deux binaires verifconf sur des fichiers aléatoires.
 
 Usage : differentiel.py REFERENCE CANDIDAT [NOMBRE] [GRAINE]
-Chaque fichier mêle des lignes plausibles et des octets quelconques ; la
+Chaque fichier, lu tour à tour par chemin, en JSON ou sur l'entrée standard, mêle des lignes plausibles et des octets quelconques ; la
 sortie et le code de retour des deux binaires doivent être identiques.
 """
 import os, random, subprocess, sys, tempfile
@@ -46,8 +46,15 @@ def fichier(r, mots, valeurs):
         texte = texte[:i] + texte[i + 1:]
     return texte
 
-def lancer(binaire, sorte, chemin):
-    p = subprocess.run([binaire, sorte, chemin], capture_output=True, timeout=20)
+def lancer(binaire, sorte, chemin, mode):
+    # Trois façons de lire : fichier, fichier en JSON, entrée standard.
+    if mode == 0:
+        p = subprocess.run([binaire, sorte, chemin], capture_output=True, timeout=20)
+    elif mode == 1:
+        p = subprocess.run([binaire, "--json", sorte, chemin], capture_output=True, timeout=20)
+    else:
+        with open(chemin, "rb") as f:
+            p = subprocess.run([binaire, sorte, "-"], stdin=f, capture_output=True, timeout=20)
     # Le nom du fichier et la gravité suffisent ; stdout et le code de retour sont comparés.
     return p.returncode, p.stdout
 
@@ -63,7 +70,8 @@ def main():
             texte = fichier(r, SSHD, VALEURS) if sorte == "sshd" else fichier(r, SUDO, SUDO_V)
             with open(chemin, "wb") as f:
                 f.write(texte)
-            a, b = lancer(ref, sorte, chemin), lancer(cand, sorte, chemin)
+            mode = (k // 2) % 3
+            a, b = lancer(ref, sorte, chemin, mode), lancer(cand, sorte, chemin, mode)
             if a != b:
                 ecarts += 1
                 if ecarts <= 3:

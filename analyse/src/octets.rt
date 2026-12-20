@@ -24,12 +24,16 @@ pub fn est_mot(b: u8) -> bool {
     est_majuscule(b) || est_minuscule(b) || est_chiffre(b) || b == b'_'
 }
 
-pub fn minuscule(b: u8) -> u8 {
+pub fn minuscule(b: u8) -> u8
+    ensures { result ≡ specs.minuscule b }
+{
     if b >= b'A' && b <= b'Z' { b + 32 } else { b }
 }
 
 /// `texte[debut..fin]` vaut `mot`.
-pub fn egal(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool {
+pub fn egal(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ specs.Egal texte.now debut fin mot.now }
+{
     if fin > texte.len() || debut > fin {
         return false;
     }
@@ -48,7 +52,9 @@ pub fn egal(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool {
 
 /// `texte[debut..fin]` vaut `mot` sans tenir compte de la casse ASCII ; `mot`
 /// est en minuscules.
-pub fn egal_sans_casse(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool {
+pub fn egal_sans_casse(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ specs.EgalSansCasse texte.now debut fin mot.now }
+{
     if fin > texte.len() || debut > fin {
         return false;
     }
@@ -66,7 +72,9 @@ pub fn egal_sans_casse(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bo
 }
 
 /// `mot` commence à la position `i` et tient avant `fin`.
-pub fn commence_par(texte: &[u8], i: usize, fin: usize, mot: &[u8]) -> bool {
+pub fn commence_par(texte: &[u8], i: usize, fin: usize, mot: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ ((fin ≤ length texte.now) × (i + length mot.now ≤ fin) × specs.Egal texte.now i (i + length mot.now) mot.now) }
+{
     if fin > texte.len() || i > fin {
         return false;
     }
@@ -78,32 +86,71 @@ pub fn commence_par(texte: &[u8], i: usize, fin: usize, mot: &[u8]) -> bool {
 
 /// `mot` apparaît dans `texte[debut..fin]`, sans casse si `sans_casse`.
 pub fn contient(texte: &[u8], debut: usize, fin: usize, mot: &[u8], sans_casse: bool) -> bool {
+    if sans_casse {
+        position_sans_casse(texte, debut, fin, mot) <= texte.len()
+    } else {
+        position(texte, debut, fin, mot) <= texte.len()
+    }
+}
+
+/// Première position de `mot` dans `texte[debut..fin]`, ou `texte.len() + 1`.
+pub fn position(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> usize
+    ensures {
+        (result ≡ length texte.now + 1)
+            ⊎ ((debut ≤ result) × (result + length mot.now ≤ fin)
+                × specs.Egal texte.now result (result + length mot.now) mot.now)
+    }
+{
     if fin > texte.len() || debut > fin {
-        return false;
+        return texte.len() + 1;
     }
     if mot.len() > fin - debut {
-        return false;
+        return texte.len() + 1;
     }
     let dernier = fin - mot.len();
     let mut i = debut;
     while i <= dernier {
-        let trouve = if sans_casse {
-            egal_sans_casse(texte, i, i + mot.len(), mot)
-        } else {
-            egal(texte, i, i + mot.len(), mot)
-        };
-        if trouve {
-            return true;
+        if egal(texte, i, i + mot.len(), mot) {
+            return i;
         }
         i += 1;
     }
-    false
+    texte.len() + 1
+}
+
+/// Comme `position`, sans tenir compte de la casse ASCII.
+pub fn position_sans_casse(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> usize
+    ensures {
+        (result ≡ length texte.now + 1)
+            ⊎ ((debut ≤ result) × (result + length mot.now ≤ fin)
+                × specs.EgalSansCasse texte.now result (result + length mot.now) mot.now)
+    }
+{
+    if fin > texte.len() || debut > fin {
+        return texte.len() + 1;
+    }
+    if mot.len() > fin - debut {
+        return texte.len() + 1;
+    }
+    let dernier = fin - mot.len();
+    let mut i = debut;
+    while i <= dernier {
+        if egal_sans_casse(texte, i, i + mot.len(), mot) {
+            return i;
+        }
+        i += 1;
+    }
+    texte.len() + 1
 }
 
 /// Fin de la ligne qui commence à `debut` : position du `\n`, ou fin du texte.
 pub fn fin_de_ligne(texte: &[u8], debut: usize) -> usize
     requires { debut ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ length texte.now }
+    ensures {
+        debut ≤ result × result ≤ length texte.now
+            × specs.Sans texte.now 10 debut result
+            × ((result ≡ length texte.now) ⊎ (specs.octet texte.now result ≡ Some 10))
+    }
 {
     let mut i = debut;
     while i < texte.len() && texte[i] != b'\n' {
@@ -149,7 +196,11 @@ pub fn fin_mot(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Position du premier `cible` de `texte[debut..fin]`, ou `fin`.
 pub fn chercher(texte: &[u8], debut: usize, fin: usize, cible: u8) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures {
+        debut ≤ result × result ≤ fin
+            × specs.Sans texte.now cible debut result
+            × ((result ≡ fin) ⊎ (specs.octet texte.now result ≡ Some cible))
+    }
 {
     let mut i = debut;
     while i < fin && texte[i] != cible {
