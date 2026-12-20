@@ -102,6 +102,8 @@ Les fonctions de lecture ont en plus une spécification fonctionnelle
 | `position`, `position_sans_casse` | la position rendue est une vraie occurrence du mot dans la portion |
 | `minuscule` | égale la conversion ASCII de la spécification |
 | `sshd::retenir` | une option déjà vue garde sa valeur : sshd retient la première, l'analyse aussi |
+| `sshd::reconnaitre` | rend `PermitRootLogin` si et seulement si le mot-clé vaut `permitrootlogin`, casse ignorée |
+| `sshd::regle_root` | ajoute un constat SSH01 (ligne, portion) si et seulement si la valeur vaut `yes`, casse ignorée ; sinon ne change rien |
 
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
 construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
@@ -111,9 +113,10 @@ ligne coupée sur `\r`, une option déjà vue qu'on écrase.
 
 Ce que la preuve ne dit pas :
 
-- que les règles elles-mêmes sont **justes** ou **complètes** : les
-  primitives sont spécifiées, mais pas encore le lien entre une ligne du
-  fichier et les constats rendus. Cela relève des tests
+- que les règles elles-mêmes sont **justes** ou **complètes** : seule SSH01
+  est spécifiée, du mot-clé au constat. Le découpage d'une ligne en mot-clé et
+  valeur (`lire_ligne`) et la boucle qui aiguille les lignes (`analyser`) ne le
+  sont pas encore. Cela relève des tests
   (`analyse/src/tests.rt`) et de la comparaison avec une seconde
   implémentation, écrite en Rust ordinaire (`reference/`) : le script
   `scripts/differentiel.py` les confronte sur des fichiers aléatoires, et
@@ -202,8 +205,9 @@ blocks. `--json` prints an array of
 every function terminates, never panics, never overflows and never reads
 outside the input. The parsing primitives also have proved `ensures`: line end
 and byte search return the first match, comparisons are true exactly when the
-bytes match, a returned position is a real occurrence, and an sshd option
-already seen keeps its first value. Loop invariants and measures are in
+bytes match, a returned position is a real occurrence, an sshd option
+already seen keeps its first value, and rule SSH01 fires exactly when the
+recognised `PermitRootLogin` value is `yes`. Loop invariants and measures are in
 `analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.
 
 **What is not.** The proof does not yet link a file's lines to the findings,

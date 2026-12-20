@@ -71,7 +71,12 @@ fn indice(c: Cle) -> usize
 }
 
 /// Le mot-clé `texte[debut..fin]`, sans casse ; un alias donne la même option.
-fn reconnaitre(texte: &[u8], debut: usize, fin: usize) -> Option<Cle> {
+fn reconnaitre(texte: &[u8], debut: usize, fin: usize) -> Option<Cle>
+    ensures {
+        (result ≡ Some types.sshd-Cle.PermitRootLogin)
+            ↔ specs.EgalSansCasse texte.now debut fin specs.permitrootlogin
+    }
+{
     if egal_sans_casse(texte, debut, fin, b"permitrootlogin") {
         Some(Cle::PermitRootLogin)
     } else if egal_sans_casse(texte, debut, fin, b"passwordauthentication") {
@@ -195,11 +200,7 @@ fn controler(texte: &[u8], numero: usize, l: &Ligne, constats: &mut Vec<Constat>
     };
     let (a, b) = (l.argument, l.fin_argument);
     match cle {
-        Cle::PermitRootLogin => {
-            if vaut(texte, l, b"yes") {
-                signaler(constats, Regle::RootParMotDePasse, numero, a, b);
-            }
-        }
+        Cle::PermitRootLogin => regle_root(texte, numero, a, b, constats),
         Cle::PasswordAuthentication => {
             if vaut(texte, l, b"yes") {
                 signaler(constats, Regle::MotDePasseAutorise, numero, a, b);
@@ -264,6 +265,20 @@ fn controler(texte: &[u8], numero: usize, l: &Ligne, constats: &mut Vec<Constat>
         Cle::KbdInteractiveAuthentication => {}
         Cle::UsePam => {}
         Cle::Match => {}
+    }
+}
+
+/// SSH01 : un constat exactement quand l'argument `texte[a..b]` vaut `yes`,
+/// sans tenir compte de la casse ; rien d'autre ne change.
+fn regle_root(texte: &[u8], numero: usize, a: usize, b: usize, constats: &mut Vec<Constat>)
+    ensures {
+        ((specs.EgalSansCasse texte.now a b specs.yes)
+                × (constats.new ≡ constats.old ++ [ record { regle = types.Regle.RootParMotDePasse; ligne = numero; debut = a; fin = b; } ]))
+            ⊎ (¬ (specs.EgalSansCasse texte.now a b specs.yes) × (constats.new ≡ constats.old))
+    }
+{
+    if egal_sans_casse(texte, a, b, b"yes") {
+        constats.push(Constat { regle: Regle::RootParMotDePasse, ligne: numero, debut: a, fin: b });
     }
 }
 

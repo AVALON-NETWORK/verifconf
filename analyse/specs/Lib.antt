@@ -26,3 +26,10 @@ minuscule b = cond (leb 65 b && leb b 90) (b + 32) b
 abbrev pub EgalSansCasse : List ℕ → ℕ → ℕ → List ℕ → Type 0
 EgalSansCasse t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × (fin - debut ≡ length mot) × ((i : ℕ) → (x : ℕ) → octet t (debut + i) ≡ Some x → i < length mot → Some (minuscule x) ≡ octet mot i)
 
+
+-- Mots de sshd_config, en minuscules.
+abbrev pub permitrootlogin : List ℕ
+permitrootlogin = 112 ∷ 101 ∷ 114 ∷ 109 ∷ 105 ∷ 116 ∷ 114 ∷ 111 ∷ 111 ∷ 116 ∷ 108 ∷ 111 ∷ 103 ∷ 105 ∷ 110 ∷ []
+
+abbrev pub yes : List ℕ
+yes = 121 ∷ 101 ∷ 115 ∷ []

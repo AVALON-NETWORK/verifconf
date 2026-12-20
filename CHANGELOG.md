@@ -3,6 +3,12 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Modifié
+- La preuve couvre la règle SSH01 : reconnaissance du
+  mot-clé et constat rendu exactement quand la valeur vaut `yes`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Ajouté
