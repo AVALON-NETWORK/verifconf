@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: MIT
+
+//! Analyse de `sshd_config` (sshd_config(5), OpenSSH 9).
+//!
+//! sshd garde la **première** valeur d'une option ; un bloc `Match` court
+//! jusqu'à la fin du fichier et ne s'applique qu'aux connexions qu'il désigne.
+//! Les options vues avant le premier `Match` forment la configuration globale ;
+//! celles d'un bloc `Match` sont contrôlées une à une.
+
+use crate::octets::{
+    chercher, contient, egal_sans_casse, est_blanc, fin_de_ligne, nombre, retirer_blancs_finaux, sauter_blancs,
+};
+use crate::{Constat, Regle};
+
+/// Les options que l'analyse connaît.
+#[derive(Clone, Copy)]
+pub enum Cle {
+    PermitRootLogin,
+    PasswordAuthentication,
+    PermitEmptyPasswords,
+    KbdInteractiveAuthentication,
+    UsePam,
+    PermitUserEnvironment,
+    StrictModes,
+    HostbasedAuthentication,
+    IgnoreRhosts,
+    Protocol,
+    Ciphers,
+    Macs,
+    KexAlgorithms,
+    HostKeyAlgorithms,
+    PubkeyAcceptedAlgorithms,
+    MaxAuthTries,
+    X11Forwarding,
+    LogLevel,
+    GatewayPorts,
+    Include,
+    Match,
+}
+
+const NOMBRE: usize = 21;
+
+fn indice(c: Cle) -> usize
+    ensures { result < 21 }
+{
+    match c {
+        Cle::PermitRootLogin => 0,
+        Cle::PasswordAuthentication => 1,
+        Cle::PermitEmptyPasswords => 2,
+        Cle::KbdInteractiveAuthentication => 3,
+        Cle::UsePam => 4,
+        Cle::PermitUserEnvironment => 5,
+        Cle::StrictModes => 6,
+        Cle::HostbasedAuthentication => 7,
+        Cle::IgnoreRhosts => 8,
+        Cle::Protocol => 9,
+        Cle::Ciphers => 10,
+        Cle::Macs => 11,
+        Cle::KexAlgorithms => 12,
+        Cle::HostKeyAlgorithms => 13,
+        Cle::PubkeyAcceptedAlgorithms => 14,
+        Cle::MaxAuthTries => 15,
+        Cle::X11Forwarding => 16,
+        Cle::LogLevel => 17,
+        Cle::GatewayPorts => 18,
+        Cle::Include => 19,
+        Cle::Match => 20,
+    }
+}
+
+/// Le mot-clé `texte[debut..fin]`, sans casse ; un alias donne la même option.
+fn reconnaitre(texte: &[u8], debut: usize, fin: usize) -> Option<Cle> {
+    if egal_sans_casse(texte, debut, fin, b"permitrootlogin") {
+        Some(Cle::PermitRootLogin)
+    } else if egal_sans_casse(texte, debut, fin, b"passwordauthentication") {
+        Some(Cle::PasswordAuthentication)
+    } else if egal_sans_casse(texte, debut, fin, b"permitemptypasswords") {
+        Some(Cle::PermitEmptyPasswords)
+    } else if egal_sans_casse(texte, debut, fin, b"kbdinteractiveauthentication") || egal_sans_casse(texte, debut, fin, b"challengeresponseauthentication") {
+        Some(Cle::KbdInteractiveAuthentication)
+    } else if egal_sans_casse(texte, debut, fin, b"usepam") {
+        Some(Cle::UsePam)
+    } else if egal_sans_casse(texte, debut, fin, b"permituserenvironment") {
+        Some(Cle::PermitUserEnvironment)
+    } else if egal_sans_casse(texte, debut, fin, b"strictmodes") {
+        Some(Cle::StrictModes)
+    } else if egal_sans_casse(texte, debut, fin, b"hostbasedauthentication") {
+        Some(Cle::HostbasedAuthentication)
+    } else if egal_sans_casse(texte, debut, fin, b"ignorerhosts") {
+        Some(Cle::IgnoreRhosts)
+    } else if egal_sans_casse(texte, debut, fin, b"protocol") {
+        Some(Cle::Protocol)
+    } else if egal_sans_casse(texte, debut, fin, b"ciphers") {
+        Some(Cle::Ciphers)
+    } else if egal_sans_casse(texte, debut, fin, b"macs") {
+        Some(Cle::Macs)
+    } else if egal_sans_casse(texte, debut, fin, b"kexalgorithms") {
+        Some(Cle::KexAlgorithms)
+    } else if egal_sans_casse(texte, debut, fin, b"hostkeyalgorithms") {
+        Some(Cle::HostKeyAlgorithms)
+    } else if egal_sans_casse(texte, debut, fin, b"pubkeyacceptedalgorithms") || egal_sans_casse(texte, debut, fin, b"pubkeyacceptedkeytypes") {
+        Some(Cle::PubkeyAcceptedAlgorithms)
+    } else if egal_sans_casse(texte, debut, fin, b"maxauthtries") {
+        Some(Cle::MaxAuthTries)
+    } else if egal_sans_casse(texte, debut, fin, b"x11forwarding") {
+        Some(Cle::X11Forwarding)
+    } else if egal_sans_casse(texte, debut, fin, b"loglevel") {
+        Some(Cle::LogLevel)
+    } else if egal_sans_casse(texte, debut, fin, b"gatewayports") {
+        Some(Cle::GatewayPorts)
+    } else if egal_sans_casse(texte, debut, fin, b"include") {
+        Some(Cle::Include)
+    } else if egal_sans_casse(texte, debut, fin, b"match") {
+        Some(Cle::Match)
+    } else {
+        None
+    }
+}
+
+/// Fragments d'algorithmes faibles ou obsolètes (chiffrement, MAC, échange
+/// de clés, signatures DSA).
+const FAIBLES: [&[u8]; 13] = [
+    b"-cbc",
+    b"arcfour",
+    b"3des",
+    b"blowfish",
+    b"cast128",
+    b"hmac-md5",
+    b"hmac-sha1",
+    b"umac-64",
+    b"hmac-ripemd160",
+    b"diffie-hellman-group1-sha1",
+    b"diffie-hellman-group14-sha1",
+    b"diffie-hellman-group-exchange-sha1",
+    b"ssh-dss",
+];
+
+/// Une ligne d'option : le mot-clé, puis la valeur entière (`valeur..fin_valeur`)
+/// et son premier argument, guillemets retirés (`argument..fin_argument`).
+#[derive(Clone, Copy)]
+pub struct Ligne {
+    pub cle: Option<Cle>,
+    pub valeur: usize,
+    pub fin_valeur: usize,
+    pub argument: usize,
+    pub fin_argument: usize,
+}
+
+/// Découpe la ligne `texte[debut..fin]` : `None` pour une ligne vide ou un
+/// commentaire. Le séparateur est un blanc, ou un `=` entouré de blancs.
+pub fn lire_ligne(texte: &[u8], debut: usize, fin: usize) -> Option<Ligne>
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let i = sauter_blancs(texte, debut, fin);
+    if i == fin || texte[i] == b'#' {
+        return None;
+    }
+    let mut j = i;
+    while j < fin && !est_blanc(texte[j]) && texte[j] != b'=' {
+        j += 1;
+    }
+    let mut v = sauter_blancs(texte, j, fin);
+    if v < fin && texte[v] == b'=' {
+        v = sauter_blancs(texte, v + 1, fin);
+    }
+    let fin_valeur = retirer_blancs_finaux(texte, v, fin);
+    let mut a = v;
+    let mut b = v;
+    if v < fin_valeur && texte[v] == b'"' {
+        a = v + 1;
+        b = chercher(texte, a, fin_valeur, b'"');
+    } else {
+        while b < fin_valeur && !est_blanc(texte[b]) {
+            b += 1;
+        }
+    }
+    Some(Ligne { cle: reconnaitre(texte, i, j), valeur: v, fin_valeur, argument: a, fin_argument: b })
+}
+
+fn vaut(texte: &[u8], l: &Ligne, mot: &[u8]) -> bool {
+    egal_sans_casse(texte, l.argument, l.fin_argument, mot)
+}
+
+fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usize, fin: usize) {
+    constats.push(Constat { regle, ligne, debut, fin });
+}
+
+/// Les règles qui ne dépendent que d'une ligne.
+fn controler(texte: &[u8], numero: usize, l: &Ligne, constats: &mut Vec<Constat>) {
+    let cle = match l.cle {
+        Some(c) => c,
+        None => return,
+    };
+    let (a, b) = (l.argument, l.fin_argument);
+    match cle {
+        Cle::PermitRootLogin => {
+            if vaut(texte, l, b"yes") {
+                signaler(constats, Regle::RootParMotDePasse, numero, a, b);
+            }
+        }
+        Cle::PasswordAuthentication => {
+            if vaut(texte, l, b"yes") {
+                signaler(constats, Regle::MotDePasseAutorise, numero, a, b);
+            }
+        }
+        Cle::PermitEmptyPasswords => {
+            if vaut(texte, l, b"yes") {
+                signaler(constats, Regle::MotDePasseVide, numero, a, b);
+            }
+        }
+        Cle::PermitUserEnvironment => {
+            if !vaut(texte, l, b"no") {
+                signaler(constats, Regle::EnvironnementUtilisateur, numero, a, b);
+            }
+        }
+        Cle::StrictModes => {
+            if vaut(texte, l, b"no") {
+                signaler(constats, Regle::StrictModesCoupe, numero, a, b);
+            }
+        }
+        Cle::HostbasedAuthentication => {
+            if vaut(texte, l, b"yes") {
+                signaler(constats, Regle::HostbasedAutorise, numero, a, b);
+            }
+        }
+        Cle::IgnoreRhosts => {
+            if vaut(texte, l, b"no") {
+                signaler(constats, Regle::RhostsLus, numero, a, b);
+            }
+        }
+        Cle::Protocol => {
+            if contient(texte, l.valeur, l.fin_valeur, b"1", false) {
+                signaler(constats, Regle::ProtocoleUn, numero, l.valeur, l.fin_valeur);
+            }
+        }
+        Cle::MaxAuthTries => {
+            if nombre(texte, a, b) > 6 {
+                signaler(constats, Regle::EssaisNombreux, numero, a, b);
+            }
+        }
+        Cle::X11Forwarding => {
+            if vaut(texte, l, b"yes") {
+                signaler(constats, Regle::X11Autorise, numero, a, b);
+            }
+        }
+        Cle::LogLevel => {
+            if vaut(texte, l, b"quiet") {
+                signaler(constats, Regle::JournalMuet, numero, a, b);
+            }
+        }
+        Cle::GatewayPorts => {
+            if vaut(texte, l, b"yes") || vaut(texte, l, b"clientspecified") {
+                signaler(constats, Regle::PortsPasserelle, numero, a, b);
+            }
+        }
+        Cle::Include => signaler(constats, Regle::InclusionNonSuivie, numero, l.valeur, l.fin_valeur),
+        Cle::Ciphers => algorithmes(texte, numero, l.valeur, l.fin_valeur, constats),
+        Cle::Macs => algorithmes(texte, numero, l.valeur, l.fin_valeur, constats),
+        Cle::KexAlgorithms => algorithmes(texte, numero, l.valeur, l.fin_valeur, constats),
+        Cle::HostKeyAlgorithms => algorithmes(texte, numero, l.valeur, l.fin_valeur, constats),
+        Cle::PubkeyAcceptedAlgorithms => algorithmes(texte, numero, l.valeur, l.fin_valeur, constats),
+        Cle::KbdInteractiveAuthentication => {}
+        Cle::UsePam => {}
+        Cle::Match => {}
+    }
+}
+
+/// Une liste d'algorithmes séparés par des virgules, préfixe `+`, `-` ou `^`
+/// compris : un constat par algorithme faible. Un retrait (`-`) n'en est pas un.
+fn algorithmes(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>) {
+    if fin > texte.len() || debut >= fin || texte[debut] == b'-' {
+        return;
+    }
+    let mut i = debut;
+    if texte[i] == b'+' || texte[i] == b'^' {
+        i += 1;
+    }
+    while i < fin {
+        let mut j = i;
+        while j < fin && texte[j] != b',' && !est_blanc(texte[j]) {
+            j += 1;
+        }
+        let mut k = 0;
+        while k < FAIBLES.len() {
+            if contient(texte, i, j, FAIBLES[k], true) {
+                signaler(constats, Regle::AlgorithmeFaible, numero, i, j);
+                k = FAIBLES.len();
+            } else {
+                k += 1;
+            }
+        }
+        i = j + 1;
+    }
+}
+
+/// Première occurrence d'une option avant le premier `Match` : son numéro de
+/// ligne et la ligne.
+#[derive(Clone, Copy)]
+pub struct Vue {
+    pub numero: usize,
+    pub ligne: Ligne,
+}
+
+pub fn analyser(texte: &[u8]) -> Vec<Constat> {
+    let mut constats = Vec::new();
+    let mut vues: [Option<Vue>; NOMBRE] = [None; NOMBRE];
+    let mut dans_match = false;
+    let mut debut = 0;
+    let mut numero = 1;
+    'lignes: while debut <= texte.len() {
+        let fin = fin_de_ligne(texte, debut);
+        match lire_ligne(texte, debut, fin) {
+            None => {}
+            Some(l) => match l.cle {
+                None => {}
+                Some(Cle::Match) => dans_match = true,
+                Some(c) => {
+                    let k = indice(c);
+                    if dans_match {
+                        controler(texte, numero, &l, &mut constats);
+                    } else if vues[k].is_none() {
+                        vues[k] = Some(Vue { numero, ligne: l });
+                        controler(texte, numero, &l, &mut constats);
+                    } else if k == indice(Cle::Include) {
+                        controler(texte, numero, &l, &mut constats);
+                    } else {
+                        signaler(&mut constats, Regle::DoublonIgnore, numero, l.valeur, l.fin_valeur);
+                    }
+                }
+            },
+        }
+        if fin == texte.len() {
+            break 'lignes;
+        }
+        debut = fin + 1;
+        numero += 1;
+    }
+    globales(texte, &vues, &mut constats);
+    constats
+}
+
+fn oui(texte: &[u8], v: Option<Vue>, defaut: bool) -> bool {
+    match v {
+        None => defaut,
+        Some(v) => egal_sans_casse(texte, v.ligne.argument, v.ligne.fin_argument, b"yes"),
+    }
+}
+
+/// Les règles qui portent sur la configuration globale entière.
+fn globales(texte: &[u8], vues: &[Option<Vue>; NOMBRE], constats: &mut Vec<Constat>) {
+    let mot_de_passe = vues[indice(Cle::PasswordAuthentication)];
+    match mot_de_passe {
+        None => signaler(constats, Regle::MotDePasseParDefaut, 0, 0, 0),
+        Some(v) => {
+            let non = egal_sans_casse(texte, v.ligne.argument, v.ligne.fin_argument, b"no");
+            // KbdInteractiveAuthentication vaut yes par défaut ; UsePAM, no.
+            let interactif = vues[indice(Cle::KbdInteractiveAuthentication)];
+            if non && oui(texte, interactif, true) && oui(texte, vues[indice(Cle::UsePam)], false) {
+                match interactif {
+                    Some(k) => signaler(
+                        constats,
+                        Regle::MotDePasseParPam,
+                        k.numero,
+                        k.ligne.argument,
+                        k.ligne.fin_argument,
+                    ),
+                    None => signaler(constats, Regle::MotDePasseParPam, 0, 0, 0),
+                }
+            }
+        }
+    }
+}

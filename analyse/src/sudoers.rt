@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: MIT
+
+//! Analyse de `sudoers` (sudoers(5), sudo 1.9).
+//!
+//! Une ligne logique se prolonge par une barre oblique inverse en fin de ligne.
+//! `#` ouvre un commentaire, sauf devant un chiffre (`#1000` est un uid) et dans
+//! `#include` ou `#includedir`. Les étiquettes (`NOPASSWD:`…) et l'utilisateur
+//! cible (`(root)`) valent pour les commandes suivantes de la même ligne.
+
+use crate::octets::{commence_par, egal, est_blanc, est_chiffre, est_mot, fin_mot, majuscules};
+use crate::{Constat, Regle};
+
+const ETIQUETTES: [&[u8]; 16] = [
+    b"NOPASSWD",
+    b"PASSWD",
+    b"NOEXEC",
+    b"EXEC",
+    b"SETENV",
+    b"NOSETENV",
+    b"LOG_INPUT",
+    b"NOLOG_INPUT",
+    b"LOG_OUTPUT",
+    b"NOLOG_OUTPUT",
+    b"MAIL",
+    b"NOMAIL",
+    b"FOLLOW",
+    b"NOFOLLOW",
+    b"INTERCEPT",
+    b"NOINTERCEPT",
+];
+
+/// Programmes qui ouvrent un shell, lisent ou écrivent n'importe quel fichier,
+/// ou exécutent une commande donnée en argument (voir GTFOBins).
+const ECHAPPEMENTS: [&[u8]; 72] = [
+    b"sh", b"bash", b"dash", b"zsh", b"ksh", b"csh", b"tcsh", b"fish", b"busybox", b"env", b"vi", b"vim", b"view",
+    b"vimdiff", b"rvim", b"nvim", b"ex", b"ed", b"nano", b"pico", b"emacs", b"less", b"more", b"most", b"man",
+    b"pg", b"find", b"awk", b"gawk", b"mawk", b"nawk", b"tclsh", b"wish", b"expect", b"gdb", b"strace", b"ltrace",
+    b"tar", b"zip", b"rsync", b"scp", b"sftp", b"ftp", b"git", b"ssh", b"nmap", b"tee", b"cp", b"mv", b"dd",
+    b"chmod", b"chown", b"install", b"ln", b"journalctl", b"systemctl", b"docker", b"podman", b"apt", b"apt-get",
+    b"dpkg", b"rpm", b"yum", b"dnf", b"pacman", b"make", b"script", b"socat", b"crontab", b"mount", b"sed",
+    b"xargs",
+];
+
+/// Interpréteurs, avec ou sans numéro de version (`python3.12`).
+const INTERPRETES: [&[u8]; 7] = [b"python", b"perl", b"ruby", b"php", b"lua", b"node", b"pip"];
+
+/// Variables qui font exécuter du code au programme lancé.
+const VARIABLES: [&[u8]; 14] = [
+    b"LD_PRELOAD",
+    b"LD_LIBRARY_PATH",
+    b"LD_AUDIT",
+    b"PYTHONPATH",
+    b"PYTHONSTARTUP",
+    b"PERL5LIB",
+    b"PERL5OPT",
+    b"RUBYLIB",
+    b"RUBYOPT",
+    b"NODE_OPTIONS",
+    b"BASH_ENV",
+    b"ENV",
+    b"SHELLOPTS",
+    b"PS4",
+];
+
+fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usize, fin: usize) {
+    constats.push(Constat { regle, ligne, debut, fin });
+}
+
+/// Un blanc, un saut de ligne (dans une ligne logique, il suit toujours une
+/// barre oblique inverse) ou la barre oblique inverse qui le précède.
+fn blanc(texte: &[u8], i: usize) -> bool
+    requires { i < length texte.now }
+{
+    let b = texte[i];
+    est_blanc(b) || b == b'\n' || (b == b'\\' && i + 1 < texte.len() && texte[i + 1] == b'\n')
+}
+
+fn sauter(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut i = debut;
+    while i < fin && blanc(texte, i) {
+        i += 1;
+    }
+    i
+}
+
+fn rogner(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut f = fin;
+    while f > debut && blanc(texte, f - 1) {
+        f -= 1;
+    }
+    f
+}
+
+/// Jusqu'au prochain blanc.
+fn fin_jeton(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut i = debut;
+    while i < fin && !blanc(texte, i) {
+        i += 1;
+    }
+    i
+}
+
+/// Fin de la ligne logique qui commence à `debut`.
+fn fin_logique(texte: &[u8], debut: usize) -> usize
+    requires { debut ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < texte.len() {
+        if texte[i] == b'\n' && !(i > debut && texte[i - 1] == b'\\') {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Sauts de ligne de `texte[debut..fin]`.
+fn sauts(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { result ≤ fin - debut }
+{
+    let mut n = 0;
+    let mut i = debut;
+    while i < fin {
+        if texte[i] == b'\n' {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// Début du commentaire de `texte[debut..fin]`, ou `fin`.
+fn debut_commentaire(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut guillemets = false;
+    let mut i = debut;
+    while i < fin {
+        let b = texte[i];
+        if b == b'"' {
+            guillemets = !guillemets;
+        } else if b == b'#' && !guillemets && !(i + 1 < fin && est_chiffre(texte[i + 1])) {
+            return i;
+        }
+        i += 1;
+    }
+    fin
+}
+
+pub fn analyser(texte: &[u8]) -> Vec<Constat> {
+    let mut constats = Vec::new();
+    let mut debut = 0;
+    let mut numero = 1;
+    while debut < texte.len() {
+        let fin = fin_logique(texte, debut);
+        let i = sauter(texte, debut, fin);
+        if commence_par(texte, i, fin, b"#include") || commence_par(texte, i, fin, b"@include") {
+            let r = rogner(texte, i, fin);
+            signaler(&mut constats, Regle::InclusionNonSuivie, numero, i, r);
+        } else {
+            let fin_utile = rogner(texte, i, debut_commentaire(texte, i, fin));
+            if i < fin_utile {
+                ligne(texte, numero, i, fin_utile, &mut constats);
+            }
+        }
+        numero = numero.saturating_add(1 + sauts(texte, debut, fin));
+        debut = fin + 1;
+    }
+    constats
+}
+
+fn ligne(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let j = fin_mot(texte, debut, fin);
+    if egal(texte, debut, j, b"Defaults") {
+        // Une portée éventuelle (`Defaults:alice`, `Defaults!/bin/ls`…) va jusqu'au blanc.
+        let k = fin_jeton(texte, j, fin);
+        reglages(texte, numero, k, fin, constats);
+    } else if egal(texte, debut, j, b"Cmnd_Alias") || egal(texte, debut, j, b"Cmd_Alias") {
+        alias_de_commandes(texte, numero, j, fin, constats);
+    } else if egal(texte, debut, j, b"User_Alias")
+        || egal(texte, debut, j, b"Runas_Alias")
+        || egal(texte, debut, j, b"Host_Alias")
+    {
+    } else {
+        regle_utilisateur(texte, numero, debut, fin, constats);
+    }
+}
+
+/// Les éléments d'une ligne `Defaults`, séparés par des virgules hors guillemets.
+fn reglages(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < fin {
+        let mut j = i;
+        let mut guillemets = false;
+        while j < fin && (guillemets || texte[j] != b',') {
+            if texte[j] == b'"' {
+                guillemets = !guillemets;
+            }
+            j += 1;
+        }
+        let a = sauter(texte, i, j);
+        reglage(texte, numero, a, rogner(texte, a, j), constats);
+        i = j + 1;
+    }
+}
+
+fn reglage(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    if debut == fin {
+        return;
+    }
+    if texte[debut] == b'!' {
+        let a = sauter(texte, debut + 1, fin);
+        let b = fin_mot(texte, a, fin);
+        if egal(texte, a, b, b"authenticate") {
+            signaler(constats, Regle::SansAuthentification, numero, debut, fin);
+        } else if egal(texte, a, b, b"env_reset") {
+            signaler(constats, Regle::EnvironnementGarde, numero, debut, fin);
+        }
+        return;
+    }
+    let b = fin_mot(texte, debut, fin);
+    if egal(texte, debut, b, b"visiblepw") && sauter(texte, b, fin) == fin {
+        signaler(constats, Regle::MotDePasseVisible, numero, debut, fin);
+    } else if egal(texte, debut, b, b"env_keep") {
+        let mut v = sauter(texte, b, fin);
+        if v < fin && texte[v] == b'+' {
+            v += 1;
+        }
+        if v < fin && texte[v] == b'=' {
+            variables(texte, numero, v + 1, fin, constats);
+        }
+    }
+}
+
+/// Les variables dangereuses d'une liste `env_keep`, chacune entière.
+fn variables(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < fin {
+        if est_mot(texte[i]) {
+            // `texte[i]` est déjà un caractère de mot : la recherche repart après.
+            let j = fin_mot(texte, i + 1, fin);
+            let mut k = 0;
+            while k < VARIABLES.len() {
+                if egal(texte, i, j, VARIABLES[k]) {
+                    signaler(constats, Regle::VariableDangereuse, numero, i, j);
+                    k = VARIABLES.len();
+                } else {
+                    k += 1;
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Les étiquettes et l'utilisateur cible en cours dans une ligne.
+#[derive(Clone, Copy)]
+struct Etat {
+    tous: bool,
+    sans_mot_de_passe: bool,
+    setenv: bool,
+    setenv_signale: bool,
+}
+
+/// `Cmnd_Alias NOM = cmd, cmd : NOM2 = cmd` : chaque commande est contrôlée
+/// comme dans une règle, sans étiquette.
+fn alias_de_commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < fin {
+        let mut j = i;
+        while j < fin && texte[j] != b':' {
+            j += 1;
+        }
+        let mut e = i;
+        while e < j && texte[e] != b'=' {
+            e += 1;
+        }
+        if e < j {
+            let mut etat = Etat { tous: false, sans_mot_de_passe: false, setenv: false, setenv_signale: false };
+            commandes(texte, numero, e + 1, j, &mut etat, constats);
+        }
+        i = j + 1;
+    }
+}
+
+/// `utilisateurs hôtes = (cible) ÉTIQUETTES: commande, …`.
+fn regle_utilisateur(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let mut e = debut;
+    while e < fin && texte[e] != b'=' {
+        e += 1;
+    }
+    if e == fin {
+        return;
+    }
+    let u = fin_mot(texte, debut, fin);
+    let tous = egal(texte, debut, u, b"ALL") && (u == fin || blanc(texte, u));
+    let mut etat = Etat { tous, sans_mot_de_passe: false, setenv: false, setenv_signale: false };
+    commandes(texte, numero, e + 1, fin, &mut etat, constats);
+}
+
+/// Les commandes séparées par des virgules ; un `:` qui ne suit pas une
+/// étiquette ouvre une autre liste d'hôtes (`hôte = commandes`).
+fn commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < fin {
+        let j = fin_commande(texte, i, fin);
+        commande(texte, numero, i, j, etat, constats);
+        if j < fin && texte[j] == b':' {
+            // Autre liste d'hôtes : on reprend après son `=`.
+            let mut k = j + 1;
+            while k < fin && texte[k] != b'=' {
+                k += 1;
+            }
+            i = k + 1;
+        } else {
+            i = j + 1;
+        }
+    }
+}
+
+/// Fin de la commande qui commence à `debut` : la virgule ou le `:` qui la
+/// termine hors parenthèses, ou `fin`.
+fn fin_commande(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut j = debut;
+    let mut parentheses: usize = 0;
+    while j < fin {
+        let b = texte[j];
+        if b == b'(' {
+            parentheses = parentheses.saturating_add(1);
+        } else if b == b')' {
+            parentheses = parentheses.saturating_sub(1);
+        } else if parentheses == 0 && b == b',' {
+            return j;
+        } else if parentheses == 0 && b == b':' && !apres_etiquette(texte, debut, j) {
+            return j;
+        }
+        j += 1;
+    }
+    j
+}
+
+/// Le mot qui finit juste avant `j` est une étiquette connue.
+fn apres_etiquette(texte: &[u8], debut: usize, j: usize) -> bool
+    requires { debut ≤ j × j ≤ length texte.now }
+{
+    let mut a = j;
+    while a > debut && est_mot(texte[a - 1]) {
+        a -= 1;
+    }
+    etiquette(texte, a, j)
+}
+
+fn etiquette(texte: &[u8], a: usize, b: usize) -> bool {
+    let mut k = 0;
+    while k < ETIQUETTES.len() {
+        if egal(texte, a, b, ETIQUETTES[k]) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+fn commande(texte: &[u8], numero: usize, debut: usize, fin_brute: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin_brute × fin_brute ≤ length texte.now }
+{
+    let fin = rogner(texte, debut, fin_brute);
+    let mut i = sauter(texte, debut, fin);
+    // Utilisateur cible.
+    if i < fin && texte[i] == b'(' {
+        while i < fin && texte[i] != b')' {
+            i += 1;
+        }
+        if i < fin {
+            i += 1;
+        }
+        i = sauter(texte, i, fin);
+    }
+    // Étiquettes (`NOPASSWD:`) et options (`CWD=*`, `TIMEOUT=10`).
+    'options: while i < fin {
+        let j = fin_mot(texte, i, fin);
+        if j > i && j < fin && texte[j] == b':' && etiquette(texte, i, j) {
+            if egal(texte, i, j, b"NOPASSWD") {
+                etat.sans_mot_de_passe = true;
+            } else if egal(texte, i, j, b"PASSWD") {
+                etat.sans_mot_de_passe = false;
+            } else if egal(texte, i, j, b"SETENV") {
+                etat.setenv = true;
+            } else if egal(texte, i, j, b"NOSETENV") {
+                etat.setenv = false;
+            }
+            i = sauter(texte, j + 1, fin);
+        } else if j > i && j < fin && texte[j] == b'=' && majuscules(texte, i, j) {
+            i = sauter(texte, fin_jeton(texte, j, fin), fin);
+        } else {
+            break 'options;
+        }
+    }
+    if i == fin {
+        return;
+    }
+    if texte[i] == b'!' {
+        signaler(constats, Regle::Negation, numero, i, fin);
+        return;
+    }
+    let c = fin_jeton(texte, i, fin);
+    if etat.setenv && !etat.setenv_signale {
+        etat.setenv_signale = true;
+        signaler(constats, Regle::SetenvAutorise, numero, i, fin);
+    }
+    if egal(texte, i, c, b"ALL") {
+        if etat.tous {
+            signaler(constats, Regle::ToutPourTous, numero, i, c);
+        }
+        if etat.sans_mot_de_passe {
+            signaler(constats, Regle::ToutSansMotDePasse, numero, i, c);
+        }
+        return;
+    }
+    if majuscules(texte, i, c) || egal(texte, i, c, b"sudoedit") {
+        // Alias de commandes (contrôlé à sa définition) ou sudoedit.
+        return;
+    }
+    if texte[i] != b'/' {
+        signaler(constats, Regle::CheminRelatif, numero, i, c);
+    }
+    let mut base = c;
+    while base > i && texte[base - 1] != b'/' {
+        base -= 1;
+    }
+    if echappement(texte, base, c) {
+        signaler(constats, Regle::EchappementShell, numero, i, c);
+    }
+    let mut k = i;
+    while k < fin {
+        if texte[k] == b'*' || texte[k] == b'?' || texte[k] == b'[' {
+            signaler(constats, Regle::Joker, numero, i, fin);
+            return;
+        }
+        k += 1;
+    }
+}
+
+fn echappement(texte: &[u8], a: usize, b: usize) -> bool
+    requires { a ≤ b × b ≤ length texte.now }
+{
+    let mut k = 0;
+    while k < ECHAPPEMENTS.len() {
+        if egal(texte, a, b, ECHAPPEMENTS[k]) {
+            return true;
+        }
+        k += 1;
+    }
+    let mut m = 0;
+    while m < INTERPRETES.len() {
+        let n = INTERPRETES[m].len();
+        if n <= b - a && egal(texte, a, a + n, INTERPRETES[m]) {
+            let mut i = a + n;
+            while i < b && (est_chiffre(texte[i]) || texte[i] == b'.') {
+                i += 1;
+            }
+            if i == b {
+                return true;
+            }
+        }
+        m += 1;
+    }
+    false
+}

@@ -1,0 +1,166 @@
+# verifconf
+
+Un vérificateur de `sshd_config` et de `sudoers` dont l'analyse est prouvée
+par [Rattle](https://github.com/anthropics/rattle) : elle se termine sur
+n'importe quel fichier, sans panique, débordement ni accès hors bornes.
+· [English below](#english)
+
+```text
+$ sudo verifconf
+/etc/ssh/sshd_config: moyenne SSH03 PasswordAuthentication absent : sshd autorise les mots de passe par défaut
+/etc/sudoers.d/90-deploy:4: élevée SUD05 toutes les commandes sans mot de passe (NOPASSWD: ALL) : « ALL »
+/etc/sudoers.d/90-deploy:6: élevée SUD07 commande qui permet d'ouvrir un shell en root : « /usr/bin/vim »
+```
+
+## Ce qu'il contrôle
+
+| Code | Gravité | Constat |
+|---|---|---|
+| SSH01 | élevée | `PermitRootLogin yes` : root par mot de passe |
+| SSH02 | moyenne | `PasswordAuthentication yes` |
+| SSH03 | moyenne | `PasswordAuthentication` absent (sshd autorise alors les mots de passe) |
+| SSH04 | élevée | `PermitEmptyPasswords yes` |
+| SSH05 | moyenne | mots de passe coupés, mais rouverts par PAM et l'authentification interactive |
+| SSH06 | élevée | `PermitUserEnvironment` (`LD_PRELOAD` posé par l'utilisateur) |
+| SSH07 | moyenne | `StrictModes no` |
+| SSH08 | moyenne | authentification par hôte |
+| SSH09 | moyenne | `IgnoreRhosts no` |
+| SSH10 | élevée | protocole SSH 1 |
+| SSH11 | moyenne | algorithme faible (CBC, RC4, 3DES, MD5, SHA-1, DSA…), un constat par algorithme |
+| SSH12 | faible | `MaxAuthTries` au-dessus de 6 |
+| SSH13 | faible | `X11Forwarding yes` |
+| SSH14 | moyenne | `LogLevel QUIET` |
+| SSH15 | faible | `GatewayPorts` |
+| SSH16 | info | option répétée : sshd garde la première valeur |
+| SUD01 | élevée | `Defaults !authenticate` |
+| SUD02 | élevée | `Defaults !env_reset` |
+| SUD03 | élevée | `env_keep` garde `LD_PRELOAD`, `PYTHONPATH`, `BASH_ENV`, `PS4`… |
+| SUD04 | moyenne | `Defaults visiblepw` |
+| SUD05 | élevée | `NOPASSWD: ALL` |
+| SUD06 | élevée | `ALL` pour tous les utilisateurs |
+| SUD07 | élevée | commande qui ouvre un shell root : éditeurs, pagers, interpréteurs, `find`, `tar`, `systemctl`… |
+| SUD08 | moyenne | joker dans une commande |
+| SUD09 | moyenne | commande sans chemin absolu |
+| SUD10 | moyenne | commande interdite par négation (`!/bin/su`), contournable |
+| SUD11 | moyenne | `SETENV` |
+| GEN01 | info | inclusion non suivie (fichier illisible, cycle ou plus de 16 niveaux) : à vérifier à part |
+
+L'analyse suit la sémantique des deux démons : pour sshd, la première valeur
+d'une option gagne, un bloc `Match` court jusqu'à la fin du fichier, et
+`Include` (relatif à `/etc/ssh`, motifs triés) est suivi ; pour sudo, une
+ligne se prolonge par `\`, `#1000` est un uid et non un commentaire, les
+étiquettes valent pour les commandes suivantes de la ligne, et `@include`,
+`@includedir` et `#includedir` sont suivis.
+
+## Utilisation
+
+```sh
+sudo verifconf                          # /etc/ssh/sshd_config et /etc/sudoers, inclusions comprises
+verifconf sshd ./sshd_config            # un fichier, genre imposé
+verifconf sudoers ./sudoers.d/deploy
+```
+
+Code de sortie : 0 sans constat moyen ni élevé, 1 sinon, 2 sur une erreur de
+lecture. Sans genre imposé, un chemin qui contient `sudoers` est lu comme sudoers, tout autre comme sshd. Un constat sur le fichier entier (SSH03) n'a pas de numéro de ligne.
+
+## Ce qui est prouvé, et ce qui ne l'est pas
+
+Le crate `analyse/` porte `#![total]`. Rattle prouve, pour **toute** suite
+d'octets en entrée, que chacune de ses fonctions :
+
+- se termine (chaque boucle a une mesure qui décroît) ;
+- ne panique pas ;
+- ne déborde sur aucune opération entière ;
+- ne lit aucun octet hors du texte, et rend des positions qui y restent.
+
+Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
+construction (`bazel build`) qui réussit vaut preuve ; un défaut planté (une
+boucle qui ne progresse plus, une lecture après la fin) la fait échouer.
+
+Ce que la preuve ne dit pas :
+
+- que les règles sont **justes** ou **complètes**. Cela relève des tests
+  (`analyse/src/tests.rt`) et de la comparaison avec une seconde
+  implémentation, écrite en Rust ordinaire (`reference/`) : le script
+  `scripts/differentiel.py` les confronte sur des fichiers aléatoires, et
+  elles doivent rendre exactement la même sortie ;
+- rien sur `cli/` : la lecture des fichiers, le suivi des inclusions et
+  l'affichage sont en dialecte Rust, non prouvés, et volontairement minces.
+
+Un fichier propre ne veut pas dire un serveur sûr : `verifconf` lit la
+configuration, pas l'état du système (`sshd -T` donne la configuration
+effective).
+
+## Construire
+
+Il faut [Rattle](https://github.com/anthropics/rattle) déjà construit (voir
+son README) et Bazel par bazelisk.
+
+```sh
+echo 'common --override_module=rattle=/chemin/vers/rattle/rattle' > user.bazelrc
+bazel build //analyse //cli:verifconf     # vérifie les preuves et construit
+bazel test //analyse:analyse_test
+bazel run //analyse:analyse.dev           # itération rapide sur les preuves
+```
+
+La référence se construit avec Cargo :
+
+```sh
+cargo build --release --manifest-path reference/Cargo.toml
+scripts/differentiel.py reference/target/release/verifconf-reference bazel-bin/cli/verifconf 20000
+```
+
+## Arborescence
+
+| Dossier | Contenu |
+|---|---|
+| `analyse/` | l'analyse, prouvée `#![total]` : octets, sshd, sudoers, tests |
+| `analyse/proofs/` | invariants, mesures et tactique |
+| `cli/` | le programme : arguments, fichiers, inclusions, affichage |
+| `reference/` | la même analyse en Rust ordinaire, oracle du test différentiel |
+| `scripts/` | test différentiel |
+
+## Licence
+
+MIT, voir [LICENSE](LICENSE).
+
+---
+
+## English
+
+A `sshd_config` and `sudoers` checker whose analysis is proved by
+[Rattle](https://github.com/anthropics/rattle): for any input bytes, it
+terminates with no panic, no integer overflow and no out-of-bounds access.
+
+It reports 16 sshd rules (root login by password, password authentication
+left on or reopened through PAM, user environment, weak algorithms, SSH 1,
+duplicate options…) and 11 sudoers rules (`!authenticate`, `!env_reset`,
+dangerous `env_keep` variables, `NOPASSWD: ALL`, commands that spawn a root
+shell, wildcards, relative paths, negations, `SETENV`). It follows each
+daemon's semantics: first value wins and `Match` blocks for sshd, line
+continuations, uids and tag inheritance for sudo, and includes for both.
+Messages are in French; codes are stable.
+
+```sh
+sudo verifconf                 # /etc/ssh/sshd_config and /etc/sudoers, with includes
+verifconf sshd ./sshd_config
+```
+
+Exit status: 0 with no medium or high finding, 1 otherwise, 2 on a read error.
+
+**What is proved.** The `analyse/` crate is `#![total]`: Rattle proves that
+every function terminates, never panics, never overflows and never reads
+outside the input. Loop invariants and measures are in
+`analyse/proofs/Invariants.antt`.
+
+**What is not.** The proof does not say the rules are right or complete: unit
+tests and a differential test against an independent plain-Rust
+implementation (`reference/`, `scripts/differentiel.py`) cover that. The
+`cli/` layer (file reading, includes, output) is plain Rust and not proved.
+
+**Build.** With Rattle built locally, put
+`common --override_module=rattle=/path/to/rattle/rattle` in `user.bazelrc`,
+then `bazel build //analyse //cli:verifconf` and
+`bazel test //analyse:analyse_test`.
+
+License: MIT.

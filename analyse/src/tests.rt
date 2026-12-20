@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+
+#![dialect(Rust)]
+
+//! Les cas de la version de référence (`reference/tests/analyses.rs`).
+
+use crate::{Constat, code, sshd, sudoers};
+
+/// Les constats ont exactement ces codes et ces lignes, dans cet ordre.
+#[partial]
+fn attendus(constats: &[Constat], liste: &[(&str, usize)]) -> bool {
+    if constats.len() != liste.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < liste.len() {
+        if code(constats[i].regle) != liste[i].0 || constats[i].ligne != liste[i].1 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[partial]
+fn extrait(texte: &[u8], c: &Constat, attendu: &[u8]) -> bool {
+    &texte[c.debut..c.fin] == attendu
+}
+
+#[test]
+#[partial]
+fn sshd_durci_ne_donne_rien() {
+    let t = "PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM yes\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[]));
+}
+
+#[test]
+#[partial]
+fn sshd_premiere_valeur_gagne() {
+    let t = "PermitRootLogin no\nPermitRootLogin yes\nPasswordAuthentication no\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH16", 2)]));
+    let t = "PermitRootLogin yes\nPermitRootLogin no\nPasswordAuthentication no\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH01", 1), ("SSH16", 2)]));
+}
+
+#[test]
+#[partial]
+fn sshd_casse_egal_et_guillemets() {
+    let t = "permitrootlogin=YES\nPasswordAuthentication = \"yes\"\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH01", 1), ("SSH02", 2)]));
+}
+
+#[test]
+#[partial]
+fn sshd_mot_de_passe_par_defaut() {
+    let c = sshd::analyser(b"PermitRootLogin no\n");
+    assert!(attendus(&c, &[("SSH03", 0)]));
+}
+
+#[test]
+#[partial]
+fn sshd_pam_rouvre_les_mots_de_passe() {
+    let t = "PasswordAuthentication no\nUsePAM yes\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH05", 0)]));
+    let t = "PasswordAuthentication no\nChallengeResponseAuthentication yes\nUsePAM yes\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH05", 2)]));
+    let t = "PasswordAuthentication no\nUsePAM no\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[]));
+}
+
+#[test]
+#[partial]
+fn sshd_bloc_match_controle_sans_compter_comme_global() {
+    let t = "PasswordAuthentication no\nMatch User invite\n  PasswordAuthentication yes\n  PermitRootLogin yes\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH02", 3), ("SSH01", 4)]));
+}
+
+#[test]
+#[partial]
+fn sshd_algorithmes_faibles_un_par_un() {
+    let t = "PasswordAuthentication no\nCiphers +aes128-cbc,chacha20-poly1305@openssh.com,3des-cbc\nMACs -hmac-md5\n";
+    let c = sshd::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SSH11", 2), ("SSH11", 2)]));
+    assert!(extrait(t.as_bytes(), &c[0], b"aes128-cbc"));
+    assert!(extrait(t.as_bytes(), &c[1], b"3des-cbc"));
+}
+
+#[test]
+#[partial]
+fn sshd_commentaires_et_include() {
+    let t = "# PermitRootLogin yes\n\n   \nInclude /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication no\n";
+    let c = sshd::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("GEN01", 4)]));
+    assert!(extrait(t.as_bytes(), &c[0], b"/etc/ssh/sshd_config.d/*.conf"));
+}
+
+#[test]
+#[partial]
+fn sshd_nombres_et_divers() {
+    let t = "PasswordAuthentication no\nMaxAuthTries 99999999999999999999999\nMaxAuthTries 3\nX11Forwarding yes\nLogLevel QUIET\nPermitUserEnvironment LANG,LD_*\nGatewayPorts clientspecified\nProtocol 2,1\n";
+    assert!(attendus(&sshd::analyser(t.as_bytes()), &[("SSH12", 2), ("SSH16", 3), ("SSH13", 4), ("SSH14", 5), ("SSH06", 6), ("SSH15", 7), ("SSH10", 8)]));
+}
+
+#[test]
+#[partial]
+fn sshd_fin_sans_saut_de_ligne_et_crlf() {
+    let t = "PasswordAuthentication no\r\nPermitRootLogin yes";
+    let c = sshd::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SSH01", 2)]));
+    assert!(extrait(t.as_bytes(), &c[0], b"yes"));
+}
+
+#[test]
+#[partial]
+fn sudoers_debian_par_defaut_ne_donne_rien() {
+    let t = "Defaults\tenv_reset\nDefaults\tmail_badpass\nDefaults\tsecure_path=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\nDefaults\tuse_pty\n\n# User privilege specification\nroot\tALL=(ALL:ALL) ALL\n\n%sudo\tALL=(ALL:ALL) ALL\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[]));
+}
+
+#[test]
+#[partial]
+fn sudoers_inclusions() {
+    let t = "@includedir /etc/sudoers.d\n#includedir /etc/sudoers.d\n# commentaire\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("GEN01", 1), ("GEN01", 2)]));
+}
+
+#[test]
+#[partial]
+fn sudoers_nopasswd_all_et_tous() {
+    let t = "deploy ALL=(ALL) NOPASSWD: ALL\nALL ALL=(ALL) ALL\n%adm ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx, PASSWD: ALL\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("SUD05", 1), ("SUD06", 2), ("SUD07", 3)]));
+}
+
+#[test]
+#[partial]
+fn sudoers_echappements_jokers_et_chemins() {
+    let t = "alice ALL = /usr/bin/vim /etc/hosts, /usr/bin/python3.12, /bin/cat /var/log/*, less, !/bin/su, sudoedit /etc/motd\n";
+    let c = sudoers::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SUD07", 1), ("SUD07", 1), ("SUD08", 1), ("SUD09", 1), ("SUD07", 1), ("SUD10", 1)]));
+    assert!(extrait(t.as_bytes(), &c[2], b"/bin/cat /var/log/*"));
+}
+
+#[test]
+#[partial]
+fn sudoers_defaults_dangereux() {
+    let t = "Defaults !authenticate\nDefaults:bob !env_reset, visiblepw\nDefaults env_keep += \"LANG LD_PRELOAD PYTHONPATH LESS ENVIRONMENT\"\n";
+    let c = sudoers::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SUD01", 1), ("SUD02", 2), ("SUD04", 2), ("SUD03", 3), ("SUD03", 3)]));
+    assert!(extrait(t.as_bytes(), &c[3], b"LD_PRELOAD"));
+    assert!(extrait(t.as_bytes(), &c[4], b"PYTHONPATH"));
+}
+
+#[test]
+#[partial]
+fn sudoers_continuation_uid_et_commentaire_en_fin() {
+    let t = "#1001 ALL = /usr/bin/id, \\\n   /bin/sh # un shell\nbob ALL = /usr/bin/id\n";
+    let c = sudoers::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SUD07", 1)]));
+    assert!(extrait(t.as_bytes(), &c[0], b"/bin/sh"));
+}
+
+#[test]
+#[partial]
+fn sudoers_alias_de_commandes_et_setenv() {
+    let t = "Cmnd_Alias SHELLS = /bin/bash, /usr/bin/zsh : EDIT = /usr/bin/nano\nops ALL = (root) SETENV: /opt/deploy.sh, /opt/backup.sh, SHELLS\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("SUD07", 1), ("SUD07", 1), ("SUD07", 1), ("SUD11", 2)]));
+}
+
+#[test]
+#[partial]
+fn sudoers_options_de_commande() {
+    let t = "web ALL = (www-data) CWD=/srv TIMEOUT=10 NOPASSWD: /usr/bin/find /srv -name x\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("SUD07", 1)]));
+}

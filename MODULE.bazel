@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+
+module(name = "verifconf")
+
+# Rattle n'est pas publié dans un registre : son dossier `rattle/` se donne par
+# `--override_module=rattle=CHEMIN` dans `user.bazelrc` (voir le README).
+bazel_dep(name = "rattle")

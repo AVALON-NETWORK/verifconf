@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+
+//! Outils sur des portions `texte[debut..fin]` d'une tranche d'octets. Chaque
+//! fonction exige une portion valide et rend une position de cette portion.
+
+pub fn est_blanc(b: u8) -> bool {
+    b == b' ' || b == b'\t' || b == b'\r' || b == 0x0b || b == 0x0c
+}
+
+pub fn est_chiffre(b: u8) -> bool {
+    b >= b'0' && b <= b'9'
+}
+
+pub fn est_majuscule(b: u8) -> bool {
+    b >= b'A' && b <= b'Z'
+}
+
+pub fn est_minuscule(b: u8) -> bool {
+    b >= b'a' && b <= b'z'
+}
+
+/// Lettre, chiffre ou `_`.
+pub fn est_mot(b: u8) -> bool {
+    est_majuscule(b) || est_minuscule(b) || est_chiffre(b) || b == b'_'
+}
+
+pub fn minuscule(b: u8) -> u8 {
+    if b >= b'A' && b <= b'Z' { b + 32 } else { b }
+}
+
+/// `texte[debut..fin]` vaut `mot`.
+pub fn egal(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool {
+    if fin > texte.len() || debut > fin {
+        return false;
+    }
+    if fin - debut != mot.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < mot.len() {
+        if texte[debut + i] != mot[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// `texte[debut..fin]` vaut `mot` sans tenir compte de la casse ASCII ; `mot`
+/// est en minuscules.
+pub fn egal_sans_casse(texte: &[u8], debut: usize, fin: usize, mot: &[u8]) -> bool {
+    if fin > texte.len() || debut > fin {
+        return false;
+    }
+    if fin - debut != mot.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < mot.len() {
+        if minuscule(texte[debut + i]) != mot[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// `mot` commence à la position `i` et tient avant `fin`.
+pub fn commence_par(texte: &[u8], i: usize, fin: usize, mot: &[u8]) -> bool {
+    if fin > texte.len() || i > fin {
+        return false;
+    }
+    if mot.len() > fin - i {
+        return false;
+    }
+    egal(texte, i, i + mot.len(), mot)
+}
+
+/// `mot` apparaît dans `texte[debut..fin]`, sans casse si `sans_casse`.
+pub fn contient(texte: &[u8], debut: usize, fin: usize, mot: &[u8], sans_casse: bool) -> bool {
+    if fin > texte.len() || debut > fin {
+        return false;
+    }
+    if mot.len() > fin - debut {
+        return false;
+    }
+    let dernier = fin - mot.len();
+    let mut i = debut;
+    while i <= dernier {
+        let trouve = if sans_casse {
+            egal_sans_casse(texte, i, i + mot.len(), mot)
+        } else {
+            egal(texte, i, i + mot.len(), mot)
+        };
+        if trouve {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Fin de la ligne qui commence à `debut` : position du `\n`, ou fin du texte.
+pub fn fin_de_ligne(texte: &[u8], debut: usize) -> usize
+    requires { debut ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ length texte.now }
+{
+    let mut i = debut;
+    while i < texte.len() && texte[i] != b'\n' {
+        i += 1;
+    }
+    i
+}
+
+pub fn sauter_blancs(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut i = debut;
+    while i < fin && est_blanc(texte[i]) {
+        i += 1;
+    }
+    i
+}
+
+pub fn retirer_blancs_finaux(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut f = fin;
+    while f > debut && est_blanc(texte[f - 1]) {
+        f -= 1;
+    }
+    f
+}
+
+/// Fin du mot (lettres, chiffres, `_`) qui commence à `debut`.
+pub fn fin_mot(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut i = debut;
+    while i < fin && est_mot(texte[i]) {
+        i += 1;
+    }
+    i
+}
+
+/// Position du premier `cible` de `texte[debut..fin]`, ou `fin`.
+pub fn chercher(texte: &[u8], debut: usize, fin: usize, cible: u8) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { debut ≤ result × result ≤ fin }
+{
+    let mut i = debut;
+    while i < fin && texte[i] != cible {
+        i += 1;
+    }
+    i
+}
+
+/// Un entier décimal en tête de `texte[debut..fin]`, saturé ; 0 sans chiffre.
+pub fn nombre(texte: &[u8], debut: usize, limite: usize) -> u64 {
+    let fin = if limite > texte.len() { texte.len() } else { limite };
+    let mut n: u64 = 0;
+    let mut i = debut;
+    'chiffres: while i < fin {
+        let c = texte[i];
+        if c < b'0' || c > b'9' {
+            break 'chiffres;
+        }
+        n = n.saturating_mul(10).saturating_add((c - b'0') as u64);
+        i += 1;
+    }
+    n
+}
+
+/// `texte[a..b]` n'a que des majuscules, des chiffres et `_`, et commence par
+/// une majuscule : le nom d'un alias de sudoers.
+pub fn majuscules(texte: &[u8], a: usize, b: usize) -> bool
+    requires { a ≤ b × b ≤ length texte.now }
+{
+    if a == b || !est_majuscule(texte[a]) {
+        return false;
+    }
+    let mut i = a;
+    while i < b {
+        let x = texte[i];
+        if !(est_majuscule(x) || est_chiffre(x) || x == b'_') {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
