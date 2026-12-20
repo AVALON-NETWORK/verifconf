@@ -6,8 +6,14 @@ mod Unicite ⦃this_target : ThisTarget⦄ where
 -- l'analyse, qui le satisfait, est donc exactement la sienne.
 
 from Rattle.analyse.specs use
+    AliasCommandes, ApresCible, Commande, Commandes, Dangereuse, Definition, Echappement, EnvKeep, Joker, Ligne, LignesSudoers,
+    Logique, Marque, Options, PasAlias, PasCommande, PasLigne, PasReglage, PasVariable, PourTous, Recul, Reglage,
+    ReglageNie, ReglagePose, Reglages, RegleUtilisateur, ReglesChemin, ReglesTout, Reprise, SetenvUneFois, Sudoers,
+    Tant, Variables, Verifier, blanc_s, commentaire, de_mot, etat_neuf, fin_logique, numero_suivant, separe_reglage,
+    mot-all, mot-sudoedit, mot-authenticate, mot-env_reset, mot-visiblepw, mot-env_keep, mot-defaults, mot-cmnd_alias,
+    mot-cmd_alias, mot-user_alias, mot-runas_alias, mot-host_alias, EstEtiquette, EstOption, Egal, Alias, FinCommande,
     CleLue, Decoupe, Globales, LigneLue, Lignes, MotDePasse, OptionLue, Sshd, FinCle, FinLigne, Premier, PremierBlanc, Reconnu, SansBlancsFinaux, SauteBlancs, Algorithmes, Algos, Controle, Faible, Si, constat, depart, separateur
-from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue
+from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue, sudoers-Etat
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -347,3 +353,344 @@ lignes-unique (suc k1) (suc k2) t d n m vues avant x y (f1, F1, r1, D1, m21, v21
 -- celle que rend `analyser`.
 pub sshd-unique : (t : List ℕ) (x y : List Constat) → Sshd t x → Sshd t y → x ≡ y
 sshd-unique t x y (k1, h1) (k2, h2) = lignes-unique k1 k2 t 0 1 false (replicate 21 None) [] x y h1 h2
+
+-- ── sudoers ──────────────────────────────────────────────────────────────
+
+pub bool-unique : (b1 b2 : Bool) (P : Type 0) → ((b1 ≡ true) ↔ P) → ((b2 ≡ true) ↔ P) → b1 ≡ b2
+bool-unique true true P h1 h2 = refl
+bool-unique true false P h1 h2 = absurd (grind (h2.1 (h1.0 refl)))
+bool-unique false true P h1 h2 = absurd (grind (h1.1 (h2.0 refl)))
+bool-unique false false P h1 h2 = refl
+
+bord-tant : (p : ℕ → Bool) (a f r1 r2 : ℕ) → Tant p a f r1 → Tant p a f r2 → r1 < r2 → ⊥
+bord-tant p a f r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ grind (w.1, h2.2 r1 h1.0 lt) ]
+
+pub tant-unique : (p : ℕ → Bool) (a f r1 r2 : ℕ) → Tant p a f r1 → Tant p a f r2 → r1 ≡ r2
+tant-unique p a f r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-tant p a f r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-tant p a f r2 r1 h2 h1 gt) ] ]
+
+bord-recul : (p : ℕ → Bool) (a f r1 r2 : ℕ) → Recul p a f r1 → Recul p a f r2 → r1 < r2 → ⊥
+bord-recul p a f r1 r2 h1 h2 lt = elim h2.3 [
+    inl e ↦ omega only (e, lt, h1.0)
+  | inr w ↦ grind (w.1, h1.2 (r2 - 1) (omega only (lt)) (omega only (lt, h2.1))) ]
+
+pub recul-unique : (p : ℕ → Bool) (a f r1 r2 : ℕ) → Recul p a f r1 → Recul p a f r2 → r1 ≡ r2
+recul-unique p a f r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-recul p a f r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-recul p a f r2 r1 h2 h1 gt) ] ]
+
+bord-commande : (t : List ℕ) (d f r1 r2 : ℕ) → FinCommande t d f r1 → FinCommande t d f r2 → r1 < r2 → ⊥
+bord-commande t d f r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ h2.2 r1 h1.0 lt w.1 ]
+
+pub fin-commande-unique : (t : List ℕ) (d f r1 r2 : ℕ) → FinCommande t d f r1 → FinCommande t d f r2 → r1 ≡ r2
+fin-commande-unique t d f r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-commande t d f r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-commande t d f r2 r1 h2 h1 gt) ] ]
+
+pub marque-unique : (t : List ℕ) (i j : ℕ) (e x y : sudoers-Etat) → Marque t i j e x → Marque t i j e y → x ≡ y
+marque-unique t i j e x y h1 h2 =
+  elim h1 [ inl a0 ↦ elim h2 [ inl b0 ↦ a0.1 ∙ sym b0.1 | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (b1.0 a0.0) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (b2.0 a0.0) | inr br2 ↦ elim br2 [ inl b3 ↦ absurd (b3.0 a0.0) | inr br3 ↦ absurd (br3.0 a0.0) ] ] ] ] | inr ar0 ↦ elim ar0 [ inl a1 ↦ elim h2 [ inl b0 ↦ absurd (a1.0 b0.0) | inr br0 ↦ elim br0 [ inl b1 ↦ a1.2 ∙ sym b1.2 | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (b2.1 a1.1) | inr br2 ↦ elim br2 [ inl b3 ↦ absurd (b3.1 a1.1) | inr br3 ↦ absurd (br3.1 a1.1) ] ] ] ] | inr ar1 ↦ elim ar1 [ inl a2 ↦ elim h2 [ inl b0 ↦ absurd (a2.0 b0.0) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (a2.1 b1.1) | inr br1 ↦ elim br1 [ inl b2 ↦ a2.3 ∙ sym b2.3 | inr br2 ↦ elim br2 [ inl b3 ↦ absurd (b3.2 a2.2) | inr br3 ↦ absurd (br3.2 a2.2) ] ] ] ] | inr ar2 ↦ elim ar2 [ inl a3 ↦ elim h2 [ inl b0 ↦ absurd (a3.0 b0.0) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (a3.1 b1.1) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (a3.2 b2.2) | inr br2 ↦ elim br2 [ inl b3 ↦ a3.4 ∙ sym b3.4 | inr br3 ↦ absurd (br3.3 a3.3) ] ] ] ] | inr ar3 ↦ elim h2 [ inl b0 ↦ absurd (ar3.0 b0.0) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (ar3.1 b1.1) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (ar3.2 b2.2) | inr br2 ↦ elim br2 [ inl b3 ↦ absurd (ar3.3 b3.3) | inr br3 ↦ ar3.4 ∙ sym br3.4 ] ] ] ] ] ] ] ]
+
+pub cible-unique : (t : List ℕ) (i f r1 r2 : ℕ) → ApresCible t i f r1 → ApresCible t i f r2 → r1 ≡ r2
+cible-unique t i f r1 r2 h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦
+          let ek = tant-unique (λ x. not (eqb (get_or t x 0) 41)) i f a.2 b.2 a.3 b.3 in
+          tant-unique (λ x. blanc_s t x) (cond (ltb a.2 f) (a.2 + 1) a.2) f r1 r2 a.4
+            (subst (λ z. Tant (λ x. blanc_s t x) (cond (ltb z f) (z + 1) z) f r2) (sym ek) b.4)
+      | inr b ↦ absurd (b.0 (a.0, a.1)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (a.0 (b.0, b.1))
+      | inr b ↦ a.1 ∙ sym b.1 ] ]
+
+pub options-unique : (k1 k2 : ℕ) (t : List ℕ) (i f : ℕ) (e : sudoers-Etat) (r1 r2 : ℕ) (e1 e2 : sudoers-Etat)
+    → Options k1 t i f e r1 e1 → Options k2 t i f e r2 e2 → (r1 ≡ r2) × (e1 ≡ e2)
+options-unique zero k2 t i f e r1 r2 e1 e2 h1 h2 = absurd h1
+options-unique (suc k1) zero t i f e r1 r2 e1 e2 h1 h2 = absurd h2
+options-unique (suc k1) (suc k2) t i f e r1 r2 e1 e2 h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦ (a.1 ∙ sym b.1, a.2 ∙ sym b.2)
+      | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let j1 = a.1 in
+          let ej = tant-unique (λ x. de_mot (get_or t x 0)) i f a.1 b.1 a.2 b.2 in
+          elim a.3 [ inl a0 ↦ elim b.3 [ inl b0 ↦ let em = marque-unique t i j1 e a0.1 b0.1 a0.2 (subst (λ z. Marque t i z e b0.1) (sym ej) b0.2) in let ei = tant-unique (λ x. blanc_s t x) (j1 + 1) f a0.3 b0.3 a0.4 (subst (λ z. Tant (λ x. blanc_s t x) (z + 1) f b0.3) (sym ej) b0.4) in options-unique k1 k2 t a0.3 f a0.1 r1 r2 e1 e2 a0.5 (subst (λ z. Options k2 t z f a0.1 r2 e2) (sym ei) (subst (λ z. Options k2 t b0.3 f z r2 e2) (sym em) b0.5)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (b1.0 (subst (λ z. EstEtiquette t i z f) ej a0.0)) | inr br1 ↦ absurd (br1.0 (subst (λ z. EstEtiquette t i z f) ej a0.0)) ] ] | inr ar0 ↦ elim ar0 [ inl a1 ↦ elim b.3 [ inl b0 ↦ absurd (a1.0 (subst (λ z. EstEtiquette t i z f) (sym ej) b0.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ let ex = tant-unique (λ y. not (blanc_s t y)) j1 f a1.2 b1.2 a1.3 (subst (λ z. Tant (λ y. not (blanc_s t y)) z f b1.2) (sym ej) b1.3) in let ei = tant-unique (λ y. blanc_s t y) a1.2 f a1.4 b1.4 a1.5 (subst (λ z. Tant (λ y. blanc_s t y) z f b1.4) (sym ex) b1.5) in options-unique k1 k2 t a1.4 f e r1 r2 e1 e2 a1.6 (subst (λ z. Options k2 t z f e r2 e2) (sym ei) b1.6) | inr br1 ↦ absurd (br1.1 (subst (λ z. EstOption t i z f) ej a1.1)) ] ] | inr ar1 ↦ elim b.3 [ inl b0 ↦ absurd (ar1.0 (subst (λ z. EstEtiquette t i z f) (sym ej) b0.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (ar1.1 (subst (λ z. EstOption t i z f) (sym ej) b1.1)) | inr br1 ↦ (ar1.2 ∙ sym br1.2, ar1.3 ∙ sym br1.3) ] ] ] ] ] ]
+
+pub setenv-unique : (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat)
+    → SetenvUneFois n i f e avant e1 x → SetenvUneFois n i f e avant e2 y → (e1 ≡ e2) × (x ≡ y)
+setenv-unique n i f e avant e1 e2 x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ (a.2 ∙ sym b.2, a.3 ∙ sym b.3) | inr b ↦ absurd (b.0 (a.0, a.1)) ]
+  | inr a ↦ elim h2 [ inl b ↦ absurd (a.0 (b.0, b.1)) | inr b ↦ (a.1 ∙ sym b.1, a.2 ∙ sym b.2) ] ]
+
+pub tout-unique : (n i c : ℕ) (e : sudoers-Etat) (avant x y : List Constat)
+    → ReglesTout n i c e avant x → ReglesTout n i c e avant y → x ≡ y
+tout-unique n i c e avant x y (m1, s1, u1) (m2, s2, u2) =
+  let em = si-unique _ _ avant m1 m2 s1 s2 in
+  si-unique _ _ m1 x y u1 (subst (λ z. Si (e.sans_mot_de_passe ≡ true) (constat Regle.ToutSansMotDePasse n i c) z y) (sym em) u2)
+
+pub chemin-unique : (t : List ℕ) (n i c f : ℕ) (avant x y : List Constat)
+    → ReglesChemin t n i c f avant x → ReglesChemin t n i c f avant y → x ≡ y
+chemin-unique t n i c f avant x y (m1, s1, b1, r1, p1, e1, j1) (m2, s2, b2, r2, p2, e2, j2) =
+  let em = si-unique _ _ avant m1 m2 s1 s2 in
+  let eb = recul-unique (λ k. not (eqb (get_or t k 0) 47)) i c b1 b2 r1 r2 in
+  let ep = si-unique _ _ m1 p1 p2 e1
+    (subst (λ z. Si (Echappement t b1 c) (constat Regle.EchappementShell n i c) z p2) (sym em)
+      (subst (λ z. Si (Echappement t z c) (constat Regle.EchappementShell n i c) m2 p2) (sym eb) e2)) in
+  si-unique _ _ p1 x y j1 (subst (λ z. Si (Joker t i f) (constat Regle.Joker n i f) z y) (sym ep) j2)
+
+pub verifier-unique : (t : List ℕ) (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat)
+    → Verifier t n i f e avant e1 x → Verifier t n i f e avant e2 y → (e1 ≡ e2) × (x ≡ y)
+verifier-unique t n i f e avant e1 e2 x y h1 h2 =
+  elim h1 [ inl a0 ↦ elim h2 [ inl b0 ↦ (a0.1 ∙ sym b0.1, a0.2 ∙ sym b0.2) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (omega only (a0.0, b1.0)) | inr br1 ↦ absurd (omega only (a0.0, br1.0)) ] ] | inr ar0 ↦ elim ar0 [ inl a1 ↦ elim h2 [ inl b0 ↦ absurd (omega only (b0.0, a1.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ (a1.2 ∙ sym b1.2, a1.3 ∙ sym b1.3) | inr br1 ↦ absurd (br1.1 a1.1) ] ] | inr ar1 ↦ elim h2 [ inl b0 ↦ absurd (omega only (b0.0, ar1.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (ar1.1 b1.1) | inr br1 ↦ let c1 = ar1.2 in let m1 = ar1.4 in let m2 = br1.4 in let ec = tant-unique (λ x. not (blanc_s t x)) i f ar1.2 br1.2 ar1.3 br1.3 in let (ee, em) = setenv-unique n i f e avant e1 e2 m1 m2 ar1.5 br1.5 in (ee, elim ar1.6 [ inl xa0 ↦ elim br1.6 [ inl xb0 ↦ tout-unique n i c1 e1 m1 x y xa0.1 (subst (λ z. ReglesTout n i c1 e1 z y) (sym em) (subst (λ z. ReglesTout n i c1 z m2 y) (sym ee) (subst (λ z. ReglesTout n i z e2 m2 y) (sym ec) xb0.1))) | inr xbr0 ↦ elim xbr0 [ inl xb1 ↦ absurd (xb1.0 (subst (λ z. Egal t i z mot-all) ec xa0.0)) | inr xbr1 ↦ absurd (xbr1.0 (subst (λ z. Egal t i z mot-all) ec xa0.0)) ] ] | inr xar0 ↦ elim xar0 [ inl xa1 ↦ elim br1.6 [ inl xb0 ↦ absurd (xa1.0 (subst (λ z. Egal t i z mot-all) (sym ec) xb0.0)) | inr xbr0 ↦ elim xbr0 [ inl xb1 ↦ xa1.2 ∙ em ∙ sym xb1.2 | inr xbr1 ↦ absurd (xbr1.1 (subst (λ z. Alias t i z ⊎ Egal t i z mot-sudoedit) ec xa1.1)) ] ] | inr xar1 ↦ elim br1.6 [ inl xb0 ↦ absurd (xar1.0 (subst (λ z. Egal t i z mot-all) (sym ec) xb0.0)) | inr xbr0 ↦ elim xbr0 [ inl xb1 ↦ absurd (xar1.1 (subst (λ z. Alias t i z ⊎ Egal t i z mot-sudoedit) (sym ec) xb1.1)) | inr xbr1 ↦ chemin-unique t n i c1 f m1 x y xar1.2 (subst (λ z. ReglesChemin t n i c1 f z y) (sym em) (subst (λ z. ReglesChemin t n i z f m2 y) (sym ec) xbr1.2)) ] ] ] ]) ] ] ] ]
+
+pub commande-unique : (t : List ℕ) (n d fb : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat)
+    → Commande t n d fb e avant e1 x → Commande t n d fb e avant e2 y → (e1 ≡ e2) × (x ≡ y)
+commande-unique t n d fb e avant e1 e2 x y (f1, rf1, a1, ta1, c1, tc1, k1, o1, g1, op1, v1) (f2, rf2, a2, ta2, c2, tc2, k2, o2, g2, op2, v2) =
+  let ef = recul-unique (λ x. blanc_s t x) d fb f1 f2 rf1 rf2 in
+  let ea = tant-unique (λ x. blanc_s t x) d f1 a1 a2 ta1 (subst (λ z. Tant (λ x. blanc_s t x) d z a2) (sym ef) ta2) in
+  let ec = cible-unique t a1 f1 c1 c2 tc1 (subst (λ z. ApresCible t z f1 c2) (sym ea) (subst (λ z. ApresCible t a2 z c2) (sym ef) tc2)) in
+  let (eo, eg) = options-unique k1 k2 t c1 f1 e o1 o2 g1 g2 op1
+    (subst (λ z. Options k2 t z f1 e o2 g2) (sym ec) (subst (λ z. Options k2 t c2 z e o2 g2) (sym ef) op2)) in
+  verifier-unique t n o1 f1 g1 avant e1 e2 x y v1
+    (subst (λ z. Verifier t n o1 f1 z avant e2 y) (sym eg) (subst (λ z. Verifier t n z f1 g2 avant e2 y) (sym eo)
+      (subst (λ z. Verifier t n o2 z g2 avant e2 y) (sym ef) v2)))
+
+pub reprise-unique : (t : List ℕ) (j f r1 r2 : ℕ) → Reprise t j f r1 → Reprise t j f r2 → r1 ≡ r2
+reprise-unique t j f r1 r2 h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦ a.4 ∙ ap (λ z. z + 1) (premier-unique t 61 (j + 1) f a.2 b.2 a.3 b.3) ∙ sym b.4
+      | inr b ↦ absurd (b.0 (a.0, a.1)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (a.0 (b.0, b.1))
+      | inr b ↦ a.1 ∙ sym b.1 ] ]
+
+pub pas-commande-unique : (t : List ℕ) (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat) (r1 r2 : ℕ)
+    → PasCommande t n i f e avant e1 x r1 → PasCommande t n i f e avant e2 y r2 → (e1 ≡ e2) × (x ≡ y) × (r1 ≡ r2)
+pas-commande-unique t n i f e avant e1 e2 x y r1 r2 (l1, b1, j1, fc1, c1, p1) (l2, b2, j2, fc2, c2, p2) =
+  let ej = fin-commande-unique t i f j1 j2 fc1 fc2 in
+  let (ee, ex) = commande-unique t n i j1 e avant e1 e2 x y c1 (subst (λ z. Commande t n i z e avant e2 y) (sym ej) c2) in
+  (ee, ex, reprise-unique t j1 f r1 r2 p1 (subst (λ z. Reprise t z f r2) (sym ej) p2))
+
+pub commandes-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat)
+    → Commandes k1 t n i f e avant e1 x → Commandes k2 t n i f e avant e2 y → (e1 ≡ e2) × (x ≡ y)
+commandes-unique zero k2 t n i f e avant e1 e2 x y h1 h2 = absurd h1
+commandes-unique (suc k1) zero t n i f e avant e1 e2 x y h1 h2 = absurd h2
+commandes-unique (suc k1) (suc k2) t n i f e avant e1 e2 x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦ (a.1 ∙ sym b.1, a.2 ∙ sym b.2)
+      | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let (ee, em, er) = pas-commande-unique t n i f e avant a.1 b.1 a.2 b.2 a.3 b.3 a.4 b.4 in
+          commandes-unique k1 k2 t n a.3 f a.1 a.2 e1 e2 x y a.5
+            (subst (λ z. Commandes k2 t n z f a.1 a.2 e2 y) (sym er)
+              (subst (λ z. Commandes k2 t n b.3 f z a.2 e2 y) (sym ee)
+                (subst (λ z. Commandes k2 t n b.3 f b.1 z e2 y) (sym em) b.5))) ] ]
+
+pub definition-unique : (t : List ℕ) (n i j : ℕ) (avant x y : List Constat)
+    → Definition t n i j avant x → Definition t n i j avant y → x ≡ y
+definition-unique t n i j avant x y (e1, p1, d1) (e2, p2, d2) =
+  let ee = premier-unique t 61 i j e1 e2 p1 p2 in
+  elim d1 [
+      inl a ↦ elim d2 [
+          inl b ↦ (commandes-unique a.1 b.1 t n (e1 + 1) j (etat_neuf false) avant a.2 b.2 x y a.3
+              (subst (λ z. Commandes b.1 t n (z + 1) j (etat_neuf false) avant b.2 y) (sym ee) b.3)).1
+        | inr b ↦ absurd (omega only (a.0, b.0, ee)) ]
+    | inr a ↦ elim d2 [
+          inl b ↦ absurd (omega only (a.0, b.0, ee))
+        | inr b ↦ a.1 ∙ sym b.1 ] ]
+
+pub pas-alias-unique : (t : List ℕ) (n i f : ℕ) (avant x y : List Constat) (r1 r2 : ℕ)
+    → PasAlias t n i f avant x r1 → PasAlias t n i f avant y r2 → (x ≡ y) × (r1 ≡ r2)
+pas-alias-unique t n i f avant x y r1 r2 (l1, b1, j1, p1, d1, q1) (l2, b2, j2, p2, d2, q2) =
+  let ej = premier-unique t 58 i f j1 j2 p1 p2 in
+  (definition-unique t n i j1 avant x y d1 (subst (λ z. Definition t n i z avant y) (sym ej) d2),
+    q1 ∙ ap (λ z. z + 1) ej ∙ sym q2)
+
+pub alias-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (avant x y : List Constat)
+    → AliasCommandes k1 t n i f avant x → AliasCommandes k2 t n i f avant y → x ≡ y
+alias-unique zero k2 t n i f avant x y h1 h2 = absurd h1
+alias-unique (suc k1) zero t n i f avant x y h1 h2 = absurd h2
+alias-unique (suc k1) (suc k2) t n i f avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let (em, er) = pas-alias-unique t n i f avant a.1 b.1 a.2 b.2 a.3 b.3 in
+          alias-unique k1 k2 t n a.2 f a.1 x y a.4
+            (subst (λ z. AliasCommandes k2 t n z f a.1 y) (sym er) (subst (λ z. AliasCommandes k2 t n b.2 f z y) (sym em) b.4)) ] ]
+
+pub pas-variable-unique : (t : List ℕ) (n i f : ℕ) (avant x y : List Constat) (r1 r2 : ℕ)
+    → PasVariable t n i f avant x r1 → PasVariable t n i f avant y r2 → (x ≡ y) × (r1 ≡ r2)
+pas-variable-unique t n i f avant x y r1 r2 (l1, b1, v1) (l2, b2, v2) = elim v1 [
+    inl a ↦ elim v2 [
+        inl b ↦ (a.2 ∙ sym b.2, a.1 ∙ sym b.1)
+      | inr b ↦ absurd (grind (a.0, b.0)) ]
+  | inr a ↦ elim v2 [
+        inl b ↦ absurd (grind (a.0, b.0))
+      | inr b ↦
+          let er = tant-unique (λ x. de_mot (get_or t x 0)) (i + 1) f r1 r2 a.1 b.1 in
+          (si-unique _ _ avant x y a.2
+            (subst (λ z. Si (Dangereuse t i z) (constat Regle.VariableDangereuse n i z) avant y) (sym er) b.2), er) ] ]
+
+pub variables-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (avant x y : List Constat)
+    → Variables k1 t n i f avant x → Variables k2 t n i f avant y → x ≡ y
+variables-unique zero k2 t n i f avant x y h1 h2 = absurd h1
+variables-unique (suc k1) zero t n i f avant x y h1 h2 = absurd h2
+variables-unique (suc k1) (suc k2) t n i f avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let (em, er) = pas-variable-unique t n i f avant a.1 b.1 a.2 b.2 a.3 b.3 in
+          variables-unique k1 k2 t n a.2 f a.1 x y a.4
+            (subst (λ z. Variables k2 t n z f a.1 y) (sym er) (subst (λ z. Variables k2 t n b.2 f z y) (sym em) b.4)) ] ]
+
+pub nie-unique : (t : List ℕ) (n d f : ℕ) (avant x y : List Constat)
+    → ReglageNie t n d f avant x → ReglageNie t n d f avant y → x ≡ y
+nie-unique t n d f avant x y (a1, ta1, b1, tb1, x1) (a2, ta2, b2, tb2, x2) =
+  let ea = tant-unique (λ x. blanc_s t x) (d + 1) f a1 a2 ta1 ta2 in
+  let eb = tant-unique (λ x. de_mot (get_or t x 0)) a1 f b1 b2 tb1 (subst (λ z. Tant (λ x. de_mot (get_or t x 0)) z f b2) (sym ea) tb2) in
+  let x3 = subst (λ z. (Egal t z b2 mot-authenticate × (y ≡ avant ++ [ constat Regle.SansAuthentification n d f ]))
+      ⊎ (¬ Egal t z b2 mot-authenticate × Egal t z b2 mot-env_reset × (y ≡ avant ++ [ constat Regle.EnvironnementGarde n d f ]))
+      ⊎ (¬ Egal t z b2 mot-authenticate × ¬ Egal t z b2 mot-env_reset × (y ≡ avant))) (sym ea) x2 in
+  elim x1 [ inl ya0 ↦ elim x3 [ inl yb0 ↦ ya0.1 ∙ sym yb0.1 | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ absurd (yb1.0 (subst (λ z. Egal t a1 z mot-authenticate) eb ya0.0)) | inr ybr1 ↦ absurd (ybr1.0 (subst (λ z. Egal t a1 z mot-authenticate) eb ya0.0)) ] ] | inr yar0 ↦ elim yar0 [ inl ya1 ↦ elim x3 [ inl yb0 ↦ absurd (ya1.0 (subst (λ z. Egal t a1 z mot-authenticate) (sym eb) yb0.0)) | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ ya1.2 ∙ sym yb1.2 | inr ybr1 ↦ absurd (ybr1.1 (subst (λ z. Egal t a1 z mot-env_reset) eb ya1.1)) ] ] | inr yar1 ↦ elim x3 [ inl yb0 ↦ absurd (yar1.0 (subst (λ z. Egal t a1 z mot-authenticate) (sym eb) yb0.0)) | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ absurd (yar1.1 (subst (λ z. Egal t a1 z mot-env_reset) (sym eb) yb1.1)) | inr ybr1 ↦ yar1.2 ∙ sym ybr1.2 ] ] ] ]
+
+pub env-keep-unique : (t : List ℕ) (n b f : ℕ) (avant x y : List Constat)
+    → EnvKeep t n b f avant x → EnvKeep t n b f avant y → x ≡ y
+env-keep-unique t n b f avant x y (v1, tv1, w1, pw1, q1) (v2, tv2, w2, pw2, q2) =
+  let ev = tant-unique (λ x. blanc_s t x) b f v1 v2 tv1 tv2 in
+  let ew : w1 ≡ w2 = elim pw1 [
+      inl a ↦ elim pw2 [
+          inl c ↦ a.2 ∙ ap (λ z. z + 1) ev ∙ sym c.2
+        | inr c ↦ absurd (c.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 43)) ev (a.0, a.1))) ]
+    | inr a ↦ elim pw2 [
+          inl c ↦ absurd (a.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 43)) (sym ev) (c.0, c.1)))
+        | inr c ↦ a.1 ∙ ev ∙ sym c.1 ] ] in
+  elim q1 [
+      inl a ↦ elim q2 [
+          inl c ↦ variables-unique a.2 c.2 t n (w1 + 1) f avant x y a.3
+              (subst (λ z. Variables c.2 t n (z + 1) f avant y) (sym ew) c.3)
+        | inr c ↦ absurd (c.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 61)) ew (a.0, a.1))) ]
+    | inr a ↦ elim q2 [
+          inl c ↦ absurd (a.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 61)) (sym ew) (c.0, c.1)))
+        | inr c ↦ a.1 ∙ sym c.1 ] ]
+
+pub pose-unique : (t : List ℕ) (n d f : ℕ) (avant x y : List Constat)
+    → ReglagePose t n d f avant x → ReglagePose t n d f avant y → x ≡ y
+pose-unique t n d f avant x y (b1, tb1, x1) (b2, tb2, x2) =
+  let eb = tant-unique (λ x. de_mot (get_or t x 0)) d f b1 b2 tb1 tb2 in
+  elim x1 [ inl ya0 ↦ elim x2 [ inl yb0 ↦ let es = tant-unique (λ x. blanc_s t x) b1 f ya0.1 yb0.1 ya0.2 (subst (λ z. Tant (λ x. blanc_s t x) z f yb0.1) (sym eb) yb0.2) in si-unique _ _ avant x y ya0.3 (subst (λ z. Si (z ≡ f) (constat Regle.MotDePasseVisible n d f) avant y) (sym es) yb0.3) | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ absurd (yb1.0 (subst (λ z. Egal t d z mot-visiblepw) eb ya0.0)) | inr ybr1 ↦ absurd (ybr1.0 (subst (λ z. Egal t d z mot-visiblepw) eb ya0.0)) ] ] | inr yar0 ↦ elim yar0 [ inl ya1 ↦ elim x2 [ inl yb0 ↦ absurd (ya1.0 (subst (λ z. Egal t d z mot-visiblepw) (sym eb) yb0.0)) | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ env-keep-unique t n b1 f avant x y ya1.2 (subst (λ z. EnvKeep t n z f avant y) (sym eb) yb1.2) | inr ybr1 ↦ absurd (ybr1.1 (subst (λ z. Egal t d z mot-env_keep) eb ya1.1)) ] ] | inr yar1 ↦ elim x2 [ inl yb0 ↦ absurd (yar1.0 (subst (λ z. Egal t d z mot-visiblepw) (sym eb) yb0.0)) | inr ybr0 ↦ elim ybr0 [ inl yb1 ↦ absurd (yar1.1 (subst (λ z. Egal t d z mot-env_keep) (sym eb) yb1.1)) | inr ybr1 ↦ yar1.2 ∙ sym ybr1.2 ] ] ] ]
+
+pub reglage-unique : (t : List ℕ) (n d f : ℕ) (avant x y : List Constat)
+    → Reglage t n d f avant x → Reglage t n d f avant y → x ≡ y
+reglage-unique t n d f avant x y h1 h2 =
+  elim h1 [ inl a0 ↦ elim h2 [ inl b0 ↦ a0.1 ∙ sym b0.1 | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (omega only (a0.0, b1.0)) | inr br1 ↦ absurd (omega only (a0.0, br1.0)) ] ] | inr ar0 ↦ elim ar0 [ inl a1 ↦ elim h2 [ inl b0 ↦ absurd (omega only (b0.0, a1.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ nie-unique t n d f avant x y a1.2 b1.2 | inr br1 ↦ absurd (br1.1 a1.1) ] ] | inr ar1 ↦ elim h2 [ inl b0 ↦ absurd (omega only (b0.0, ar1.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (ar1.1 b1.1) | inr br1 ↦ pose-unique t n d f avant x y ar1.2 br1.2 ] ] ] ]
+
+pub pas-reglage-unique : (t : List ℕ) (n i f : ℕ) (avant x y : List Constat) (r1 r2 : ℕ)
+    → PasReglage t n i f avant x r1 → PasReglage t n i f avant y r2 → (x ≡ y) × (r1 ≡ r2)
+pas-reglage-unique t n i f avant x y r1 r2 (l1, m1, j1, tj1, a1, ta1, b1, rb1, g1, q1) (l2, m2, j2, tj2, a2, ta2, b2, rb2, g2, q2) =
+  let ej = tant-unique (λ x. not (separe_reglage t i x)) i f j1 j2 tj1 tj2 in
+  let ea = tant-unique (λ x. blanc_s t x) i j1 a1 a2 ta1 (subst (λ z. Tant (λ x. blanc_s t x) i z a2) (sym ej) ta2) in
+  let eb = recul-unique (λ x. blanc_s t x) a1 j1 b1 b2 rb1
+    (subst (λ z. Recul (λ x. blanc_s t x) a1 z b2) (sym ej) (subst (λ z. Recul (λ x. blanc_s t x) z j2 b2) (sym ea) rb2)) in
+  (reglage-unique t n a1 b1 avant x y g1
+      (subst (λ z. Reglage t n a1 z avant y) (sym eb) (subst (λ z. Reglage t n z b2 avant y) (sym ea) g2)),
+    q1 ∙ ap (λ z. z + 1) ej ∙ sym q2)
+
+pub reglages-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (avant x y : List Constat)
+    → Reglages k1 t n i f avant x → Reglages k2 t n i f avant y → x ≡ y
+reglages-unique zero k2 t n i f avant x y h1 h2 = absurd h1
+reglages-unique (suc k1) zero t n i f avant x y h1 h2 = absurd h2
+reglages-unique (suc k1) (suc k2) t n i f avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let (em, er) = pas-reglage-unique t n i f avant a.1 b.1 a.2 b.2 a.3 b.3 in
+          reglages-unique k1 k2 t n a.2 f a.1 x y a.4
+            (subst (λ z. Reglages k2 t n z f a.1 y) (sym er) (subst (λ z. Reglages k2 t n b.2 f z y) (sym em) b.4)) ] ]
+
+pub regle-unique : (t : List ℕ) (n d f : ℕ) (avant x y : List Constat)
+    → RegleUtilisateur t n d f avant x → RegleUtilisateur t n d f avant y → x ≡ y
+regle-unique t n d f avant x y (e1, p1, x1) (e2, p2, x2) =
+  let ee = premier-unique t 61 d f e1 e2 p1 p2 in
+  elim x1 [
+      inl a ↦ elim x2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (omega only (a.0, b.0, ee)) ]
+    | inr a ↦ elim x2 [
+          inl b ↦ absurd (omega only (a.0, b.0, ee))
+        | inr b ↦
+            let eu = tant-unique (λ x. de_mot (get_or t x 0)) d f a.1 b.1 a.2 b.2 in
+            let eb = bool-unique a.3 b.3 (PourTous t d a.1 f) a.4 (subst (λ z. (b.3 ≡ true) ↔ PourTous t d z f) (sym eu) b.4) in
+            (commandes-unique a.5 b.5 t n (e1 + 1) f (etat_neuf a.3) avant a.6 b.6 x y a.7
+              (subst (λ z. Commandes b.5 t n (e1 + 1) f (etat_neuf z) avant b.6 y) (sym eb)
+                (subst (λ z. Commandes b.5 t n (z + 1) f (etat_neuf b.3) avant b.6 y) (sym ee) b.7))).1 ] ]
+
+pub ligne-unique-s : (t : List ℕ) (n d f : ℕ) (avant x y : List Constat)
+    → Ligne t n d f avant x → Ligne t n d f avant y → x ≡ y
+ligne-unique-s t n d f avant x y (j1, tj1, x1) (j2, tj2, x2) =
+  let ej = tant-unique (λ x. de_mot (get_or t x 0)) d f j1 j2 tj1 tj2 in
+  elim x1 [ inl a0 ↦ elim x2 [ inl b0 ↦ let ek = tant-unique (λ x. not (blanc_s t x)) j1 f a0.1 b0.1 a0.2 (subst (λ z. Tant (λ x. not (blanc_s t x)) z f b0.1) (sym ej) b0.2) in reglages-unique a0.3 b0.3 t n a0.1 f avant x y a0.4 (subst (λ z. Reglages b0.3 t n z f avant y) (sym ek) b0.4) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (b1.0 (subst (λ z. Egal t d z mot-defaults) ej a0.0)) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (b2.0 (subst (λ z. Egal t d z mot-defaults) ej a0.0)) | inr br2 ↦ absurd (br2.0 (subst (λ z. Egal t d z mot-defaults) ej a0.0)) ] ] ] | inr ar0 ↦ elim ar0 [ inl a1 ↦ elim x2 [ inl b0 ↦ absurd (a1.0 (subst (λ z. Egal t d z mot-defaults) (sym ej) b0.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ alias-unique a1.2 b1.2 t n j1 f avant x y a1.3 (subst (λ z. AliasCommandes b1.2 t n z f avant y) (sym ej) b1.3) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (b2.1 (subst (λ z. Egal t d z mot-cmnd_alias ⊎ Egal t d z mot-cmd_alias) ej a1.1)) | inr br2 ↦ absurd (br2.1 (subst (λ z. Egal t d z mot-cmnd_alias ⊎ Egal t d z mot-cmd_alias) ej a1.1)) ] ] ] | inr ar1 ↦ elim ar1 [ inl a2 ↦ elim x2 [ inl b0 ↦ absurd (a2.0 (subst (λ z. Egal t d z mot-defaults) (sym ej) b0.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (a2.1 (subst (λ z. Egal t d z mot-cmnd_alias ⊎ Egal t d z mot-cmd_alias) (sym ej) b1.1)) | inr br1 ↦ elim br1 [ inl b2 ↦ a2.3 ∙ sym b2.3 | inr br2 ↦ absurd (br2.2 (subst (λ z. Egal t d z mot-user_alias ⊎ Egal t d z mot-runas_alias ⊎ Egal t d z mot-host_alias) ej a2.2)) ] ] ] | inr ar2 ↦ elim x2 [ inl b0 ↦ absurd (ar2.0 (subst (λ z. Egal t d z mot-defaults) (sym ej) b0.0)) | inr br0 ↦ elim br0 [ inl b1 ↦ absurd (ar2.1 (subst (λ z. Egal t d z mot-cmnd_alias ⊎ Egal t d z mot-cmd_alias) (sym ej) b1.1)) | inr br1 ↦ elim br1 [ inl b2 ↦ absurd (ar2.2 (subst (λ z. Egal t d z mot-user_alias ⊎ Egal t d z mot-runas_alias ⊎ Egal t d z mot-host_alias) (sym ej) b2.2)) | inr br2 ↦ regle-unique t n d f avant x y ar2.3 br2.3 ] ] ] ] ] ]
+
+pub logique-unique : (t : List ℕ) (n i f : ℕ) (avant x y : List Constat)
+    → Logique t n i f avant x → Logique t n i f avant y → x ≡ y
+logique-unique t n i f avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦
+          let er = recul-unique (λ x. blanc_s t x) i f a.1 b.1 a.2 b.2 in
+          a.3 ∙ ap (λ z. avant ++ [ constat Regle.InclusionNonSuivie n i z ]) er ∙ sym b.3
+      | inr b ↦ absurd (b.0 a.0) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (a.0 b.0)
+      | inr b ↦
+          let ec = tant-unique (λ x. not (commentaire t i f x)) i f a.1 b.1 a.2 b.2 in
+          let eu = recul-unique (λ x. blanc_s t x) i a.1 a.3 b.3 a.4 (subst (λ z. Recul (λ x. blanc_s t x) i z b.3) (sym ec) b.4) in
+          elim a.5 [
+              inl p ↦ elim b.5 [
+                  inl q ↦ ligne-unique-s t n i a.3 avant x y p.1 (subst (λ z. Ligne t n i z avant y) (sym eu) q.1)
+                | inr q ↦ absurd (omega only (p.0, q.0, eu)) ]
+            | inr p ↦ elim b.5 [
+                  inl q ↦ absurd (omega only (p.0, q.0, eu))
+                | inr q ↦ p.1 ∙ sym q.1 ] ] ] ]
+
+pub pas-ligne-unique : (t : List ℕ) (n d : ℕ) (avant x y : List Constat) (f1 f2 : ℕ)
+    → PasLigne t n d avant x f1 → PasLigne t n d avant y f2 → (x ≡ y) × (f1 ≡ f2)
+pas-ligne-unique t n d avant x y f1 f2 (l1, m1, tf1, i1, ti1, g1) (l2, m2, tf2, i2, ti2, g2) =
+  let ef = tant-unique (λ x. not (fin_logique t d x)) d (length t) f1 f2 tf1 tf2 in
+  let ei = tant-unique (λ x. blanc_s t x) d f1 i1 i2 ti1 (subst (λ z. Tant (λ x. blanc_s t x) d z i2) (sym ef) ti2) in
+  (logique-unique t n i1 f1 avant x y g1
+      (subst (λ z. Logique t n z f1 avant y) (sym ei) (subst (λ z. Logique t n i2 z avant y) (sym ef) g2)),
+    ef)
+
+pub lignes-sudoers-unique : (k1 k2 : ℕ) (t : List ℕ) (d n : ℕ) (avant x y : List Constat)
+    → LignesSudoers k1 t d n avant x → LignesSudoers k2 t d n avant y → x ≡ y
+lignes-sudoers-unique zero k2 t d n avant x y h1 h2 = absurd h1
+lignes-sudoers-unique (suc k1) zero t d n avant x y h1 h2 = absurd h2
+lignes-sudoers-unique (suc k1) (suc k2) t d n avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (omega only (a.0, b.0)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (omega only (a.0, b.0))
+      | inr b ↦
+          let (em, ef) = pas-ligne-unique t n d avant a.1 b.1 a.2 b.2 a.3 b.3 in
+          lignes-sudoers-unique k1 k2 t (a.2 + 1) (numero_suivant t n d a.2) a.1 x y a.4
+            (subst (λ z. LignesSudoers k2 t (z + 1) (numero_suivant t n d z) a.1 y) (sym ef)
+              (subst (λ z. LignesSudoers k2 t (b.2 + 1) (numero_suivant t n d b.2) z y) (sym em) b.4)) ] ]
+
+-- Le modèle de sudoers ne rend qu'une liste de constats pour un texte :
+-- celle que rend `analyser`.
+pub sudoers-unique : (t : List ℕ) (x y : List Constat) → Sudoers t x → Sudoers t y → x ≡ y
+sudoers-unique t x y (k1, h1) (k2, h2) = lignes-sudoers-unique k1 k2 t 0 1 [] x y h1 h2

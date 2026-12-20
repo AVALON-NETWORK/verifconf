@@ -4,9 +4,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.analyse.crate.given use
-    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-fin_cle-given, octets-premier_blanc-given, sshd-algorithme-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-commande-given, sudoers-echappement-given
-from Rattle.analyse.specs use Lignes, Sshd, Blancs, blanc, Algos, ContientSansCasse, faibles, depart, decimal, max64, nombre, AbsentAvant, AbsentAvantSansCasse, Egal, Sans, minuscule, octet
-from Rattle.analyse.types use Constat
+    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-fin_cle-given, octets-premier_blanc-given, sshd-algorithme-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_reglage-given, sudoers-variable-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-apres_cible-given, sudoers-options-given, sudoers-nom-given, sudoers-joker-given, sudoers-echappement-given
+from Rattle.analyse.specs use AliasCommandes, Commandes, Egal, LignesSudoers, Reglages, Sudoers, Variables, separe_reglage, variables, Options, Coupe, profondeur, blanc_s, chiffre, commentaire, de_mot, echappements, etiquettes, fin_logique, guillemets, interpretes, majuscule, sauts, Lignes, Sshd, Blancs, blanc, Algos, ContientSansCasse, faibles, depart, decimal, max64, nombre, AbsentAvant, AbsentAvantSansCasse, Egal, Sans, minuscule, octet
+from Rattle.analyse.types use Constat, sudoers-Etat
 from native.List use get_elem?, get_or
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -52,7 +52,8 @@ octets-sauter_blancs = record {
 
 abbrev pub octets-fin_mot {𝓁} : octets-fin_mot-given {𝓁, _}
 octets-fin_mot = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → now.debut ≤ k → k < now.i → de_mot (get_or now.texte.now k 0) ≡ true);
   loop-i-measure = λ now. now.fin - now.i;
 }
 
@@ -64,19 +65,23 @@ octets-chercher = record {
 
 abbrev pub sudoers-sauter {𝓁} : sudoers-sauter-given {𝓁, _}
 sudoers-sauter = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → now.debut ≤ k → k < now.i → blanc_s now.texte.now k ≡ true);
   loop-i-measure = λ now. now.fin - now.i;
 }
 
 abbrev pub sudoers-fin_jeton {𝓁} : sudoers-fin_jeton-given {𝓁, _}
 sudoers-fin_jeton = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → now.debut ≤ k → k < now.i → not (blanc_s now.texte.now k) ≡ true);
   loop-i-measure = λ now. now.fin - now.i;
 }
 
 abbrev pub sudoers-debut_commentaire {𝓁} : sudoers-debut_commentaire-given {𝓁, _}
 sudoers-debut_commentaire = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × (now.guillemets ≡ guillemets now.texte.now now.debut (now.i - now.debut))
+      × ((k : ℕ) → now.debut ≤ k → k < now.i → not (commentaire now.texte.now now.debut now.fin k) ≡ true);
   loop-i-measure = λ now. now.fin - now.i;
 }
 
@@ -88,7 +93,8 @@ octets-retirer_blancs_finaux = record {
 
 abbrev pub sudoers-rogner {𝓁} : sudoers-rogner-given {𝓁, _}
 sudoers-rogner = record {
-  loop-f = λ now. (now.debut ≤ now.f) × (now.f ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-f = λ now. (now.debut ≤ now.f) × (now.f ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → now.f ≤ k → k < now.fin → blanc_s now.texte.now k ≡ true);
   loop-f-measure = λ now. now.f;
 }
 
@@ -101,7 +107,10 @@ octets-nombre = record {
 
 abbrev pub octets-majuscules {𝓁} : octets-majuscules-given {𝓁, _}
 octets-majuscules = record {
-  loop-i = λ now. (now.a ≤ now.i) × (now.i ≤ now.b) × (now.b ≤ length now.texte.now);
+  loop-i = λ now. (now.a ≤ now.i) × (now.i ≤ now.b) × (now.b ≤ length now.texte.now) × (now.a < now.b)
+      × (majuscule (get_or now.texte.now now.a 0) ≡ true)
+      × ((k : ℕ) → now.a ≤ k → k < now.i
+          → (majuscule (get_or now.texte.now k 0) || chiffre (get_or now.texte.now k 0) || eqb (get_or now.texte.now k 0) 95) ≡ true);
   loop-i-measure = λ now. now.b - now.i;
 }
 
@@ -146,98 +155,154 @@ sshd-analyser = record {
 
 abbrev pub sudoers-fin_logique {𝓁} : sudoers-fin_logique-given {𝓁, _}
 sudoers-fin_logique = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ length now.texte.now);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ length now.texte.now)
+      × ((k : ℕ) → now.debut ≤ k → k < now.i → not (fin_logique now.texte.now now.debut k) ≡ true);
   loop-i-measure = λ now. length now.texte - now.i;
 }
 
 abbrev pub sudoers-sauts {𝓁} : sudoers-sauts-given {𝓁, _}
 sudoers-sauts = record {
-  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now) × (now.n ≤ now.i - now.debut);
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now) × (now.n ≤ now.i - now.debut)
+      × (now.n ≡ sauts now.texte.now now.debut (now.i - now.debut));
   loop-i-measure = λ now. now.fin - now.i;
 }
 
-abbrev pub sudoers-analyser {𝓁} : sudoers-analyser-given {𝓁, _}
-sudoers-analyser = record {
-  loop-debut = λ now. now.debut ≤ length now.texte.now + 1;
-  loop-debut-measure = λ now. length now.texte + 1 - now.debut;
-}
 
-abbrev pub sudoers-reglages {𝓁} : sudoers-reglages-given {𝓁, _}
-sudoers-reglages = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.i ≤ now.fin + 1);
-  loop-i-measure = λ now. now.fin + 1 - now.i;
-  loop-j = λ now. (now.i < now.fin) × (now.i ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-j-measure = λ now. now.fin - now.j;
-}
 
-abbrev pub sudoers-variables {𝓁} : sudoers-variables-given {𝓁, _}
-sudoers-variables = record {
-  loop-i = λ now. (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-i-measure = λ now. now.fin - now.i;
-  loop-k = λ now. (now.k ≤ 14) × (now.i < now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-k-measure = λ now. 14 - now.k;
-}
 
-abbrev pub sudoers-alias_de_commandes {𝓁} : sudoers-alias_de_commandes-given {𝓁, _}
-sudoers-alias_de_commandes = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.i ≤ now.fin + 1);
-  loop-i-measure = λ now. now.fin + 1 - now.i;
-  loop-j = λ now. (now.i < now.fin) × (now.i ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-j-measure = λ now. now.fin - now.j;
-  loop-e = λ now. (now.i < now.fin) × (now.i ≤ now.e) × (now.e ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-e-measure = λ now. now.j - now.e;
-}
 
-abbrev pub sudoers-regle_utilisateur {𝓁} : sudoers-regle_utilisateur-given {𝓁, _}
-sudoers-regle_utilisateur = record {
-  loop-e = λ now. (now.debut ≤ now.e) × (now.e ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-e-measure = λ now. now.fin - now.e;
-}
 
-abbrev pub sudoers-commandes {𝓁} : sudoers-commandes-given {𝓁, _}
-sudoers-commandes = record {
-  loop-i = λ now. (now.fin ≤ length now.texte.now) × (now.i ≤ now.fin + 1);
-  loop-i-measure = λ now. now.fin + 1 - now.i;
-  loop-k = λ now. (now.i ≤ now.j) × (now.j < now.k) × (now.k ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-k-measure = λ now. now.fin - now.k;
-}
 
 abbrev pub sudoers-fin_commande {𝓁} : sudoers-fin_commande-given {𝓁, _}
 sudoers-fin_commande = record {
-  loop-j = λ now. (now.debut ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now);
+  loop-j = λ now. (now.debut ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × (now.parentheses ≤ now.j - now.debut)
+      × (now.parentheses ≡ profondeur now.texte.now now.debut (now.j - now.debut))
+      × ((k : ℕ) → now.debut ≤ k → k < now.j → ¬ Coupe now.texte.now now.debut k);
   loop-j-measure = λ now. now.fin - now.j;
 }
 
 abbrev pub sudoers-apres_etiquette {𝓁} : sudoers-apres_etiquette-given {𝓁, _}
 sudoers-apres_etiquette = record {
-  loop-a = λ now. (now.debut ≤ now.a) × (now.a ≤ now.j) × (now.j ≤ length now.texte.now);
+  loop-a = λ now. (now.debut ≤ now.a) × (now.a ≤ now.j) × (now.j ≤ length now.texte.now)
+      × ((k : ℕ) → now.a ≤ k → k < now.j → de_mot (get_or now.texte.now k 0) ≡ true);
   loop-a-measure = λ now. now.a;
 }
 
 abbrev pub sudoers-etiquette {𝓁} : sudoers-etiquette-given {𝓁, _}
 sudoers-etiquette = record {
-  loop-k = λ now. now.k ≤ 16;
+  loop-k = λ now. (now.k ≤ 16)
+      × ((m : ℕ) → (w : List ℕ) → m < now.k → get_elem? etiquettes m ≡ Some w → ¬ Egal now.texte.now now.a now.b w);
   loop-k-measure = λ now. 16 - now.k;
 }
 
-abbrev pub sudoers-commande {𝓁} : sudoers-commande-given {𝓁, _}
-sudoers-commande = record {
-  loop-i = λ now. (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
-  loop-i-measure = λ now. now.fin - now.i;
-  options = λ now. (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now);
+abbrev pub sudoers-apres_cible {𝓁} : sudoers-apres_cible-given {𝓁, _}
+sudoers-apres_cible = record {
+  loop-k = λ now. (now.i ≤ now.k) × (now.k ≤ now.fin) × (now.fin ≤ length now.texte.now) × (now.i < now.fin)
+      × (get_or now.texte.now now.i 0 ≡ 40)
+      × ((x : ℕ) → now.i ≤ x → x < now.k → not (eqb (get_or now.texte.now x 0) 41) ≡ true);
+  loop-k-measure = λ now. now.fin - now.k;
+}
+
+abbrev pub sudoers-options {𝓁} : sudoers-options-given {𝓁, _}
+sudoers-options = record {
+  options = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → (r : ℕ) → (e2 : sudoers-Etat) → Options k now.texte.now now.i now.fin now.etat.old r e2
+          → (k2 : ℕ) × Options k2 now.texte.now now.debut now.fin now.args.etat.old r e2);
   options-measure = λ now. now.fin - now.i;
-  loop-base = λ now. (now.i ≤ now.base) × (now.base ≤ now.c) × (now.c ≤ now.fin) × (now.fin ≤ length now.texte.now);
+}
+
+abbrev pub sudoers-nom {𝓁} : sudoers-nom-given {𝓁, _}
+sudoers-nom = record {
+  loop-base = λ now. (now.i ≤ now.base) × (now.base ≤ now.c) × (now.c ≤ length now.texte.now)
+      × ((k : ℕ) → now.base ≤ k → k < now.c → not (eqb (get_or now.texte.now k 0) 47) ≡ true);
   loop-base-measure = λ now. now.base;
-  loop-k = λ now. (now.k ≤ now.fin) × (now.fin ≤ length now.texte.now);
+}
+
+abbrev pub sudoers-joker {𝓁} : sudoers-joker-given {𝓁, _}
+sudoers-joker = record {
+  loop-k = λ now. (now.i ≤ now.k) × (now.k ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × (now.constats.old ≡ now.args.constats.old)
+      × ((x : ℕ) → now.i ≤ x → x < now.k
+          → ¬ ((get_or now.texte.now x 0 ≡ 42) ⊎ (get_or now.texte.now x 0 ≡ 63) ⊎ (get_or now.texte.now x 0 ≡ 91)));
   loop-k-measure = λ now. now.fin - now.k;
 }
 
 abbrev pub sudoers-echappement {𝓁} : sudoers-echappement-given {𝓁, _}
 sudoers-echappement = record {
-  loop-k = λ now. (now.k ≤ 72) × (now.a ≤ now.b) × (now.b ≤ length now.texte.now);
+  loop-k = λ now. (now.k ≤ 72) × (now.a ≤ now.b) × (now.b ≤ length now.texte.now)
+      × ((m : ℕ) → (w : List ℕ) → m < now.k → get_elem? echappements m ≡ Some w → ¬ Egal now.texte.now now.a now.b w);
   loop-k-measure = λ now. 72 - now.k;
-  loop-m = λ now. (now.m ≤ 7) × (now.a ≤ now.b) × (now.b ≤ length now.texte.now);
+  loop-m = λ now. (now.m ≤ 7) × (now.a ≤ now.b) × (now.b ≤ length now.texte.now)
+      × ((m : ℕ) → (w : List ℕ) → get_elem? echappements m ≡ Some w → ¬ Egal now.texte.now now.a now.b w)
+      × ((m : ℕ) → (w : List ℕ) → m < now.m → get_elem? interpretes m ≡ Some w → length w ≤ now.b - now.a
+          → Egal now.texte.now now.a (now.a + length w) w
+          → ¬ ((x : ℕ) → now.a + length w ≤ x → x < now.b → (chiffre (get_or now.texte.now x 0) || eqb (get_or now.texte.now x 0) 46) ≡ true));
   loop-m-measure = λ now. 7 - now.m;
-  loop-i = λ now. (now.m < 7) × (now.a ≤ now.b) × (now.i ≤ now.b) × (now.b ≤ length now.texte.now);
+  loop-i = λ now. (now.m < 7) × (now.a ≤ now.b) × (now.i ≤ now.b) × (now.b ≤ length now.texte.now)
+      × ((m : ℕ) → (w : List ℕ) → get_elem? echappements m ≡ Some w → ¬ Egal now.texte.now now.a now.b w)
+      × ((m : ℕ) → (w : List ℕ) → m < now.m → get_elem? interpretes m ≡ Some w → length w ≤ now.b - now.a
+          → Egal now.texte.now now.a (now.a + length w) w
+          → ¬ ((x : ℕ) → now.a + length w ≤ x → x < now.b → (chiffre (get_or now.texte.now x 0) || eqb (get_or now.texte.now x 0) 46) ≡ true))
+      × (now.n ≤ now.b - now.a) × (now.a + now.n ≤ now.i)
+      × ((w : List ℕ) → get_elem? interpretes now.m ≡ Some w → length w ≡ now.n)
+      × ((w : List ℕ) → get_elem? interpretes now.m ≡ Some w → Egal now.texte.now now.a (now.a + now.n) w)
+      × ((x : ℕ) → now.a + now.n ≤ x → x < now.i → (chiffre (get_or now.texte.now x 0) || eqb (get_or now.texte.now x 0) 46) ≡ true);
   loop-i-measure = λ now. now.b - now.i;
+}
+
+abbrev pub sudoers-analyser {𝓁} : sudoers-analyser-given {𝓁, _}
+sudoers-analyser = record {
+  loop-debut = λ now. (now.debut ≤ length now.texte.now + 1)
+      × ((k : ℕ) → (apres : List Constat) → LignesSudoers k now.texte.now now.debut now.numero now.constats apres
+          → Sudoers now.texte.now apres);
+  loop-debut-measure = λ now. length now.texte + 1 - now.debut;
+}
+
+abbrev pub sudoers-fin_reglage {𝓁} : sudoers-fin_reglage-given {𝓁, _}
+sudoers-fin_reglage = record {
+  loop-j = λ now. (now.i ≤ now.j) × (now.j ≤ now.fin) × (now.fin ≤ length now.texte.now)
+      × (now.guillemets ≡ guillemets now.texte.now now.i (now.j - now.i))
+      × ((k : ℕ) → now.i ≤ k → k < now.j → not (separe_reglage now.texte.now now.i k) ≡ true);
+  loop-j-measure = λ now. now.fin - now.j;
+}
+
+abbrev pub sudoers-reglages {𝓁} : sudoers-reglages-given {𝓁, _}
+sudoers-reglages = record {
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin + 1) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → (apres : List Constat) → Reglages k now.texte.now now.numero now.i now.fin now.constats.old apres
+          → (k2 : ℕ) × Reglages k2 now.texte.now now.numero now.debut now.fin now.args.constats.old apres);
+  loop-i-measure = λ now. now.fin + 1 - now.i;
+}
+
+abbrev pub sudoers-variable {𝓁} : sudoers-variable-given {𝓁, _}
+sudoers-variable = record {
+  loop-k = λ now. (now.constats.old ≡ now.args.constats.old)
+      × ((m : ℕ) → (w : List ℕ) → m < now.k → get_elem? variables m ≡ Some w → ¬ Egal now.texte.now now.i now.j w);
+  loop-k-measure = λ now. 14 - now.k;
+}
+
+abbrev pub sudoers-variables {𝓁} : sudoers-variables-given {𝓁, _}
+sudoers-variables = record {
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin + 1) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → (apres : List Constat) → Variables k now.texte.now now.numero now.i now.fin now.constats.old apres
+          → (k2 : ℕ) × Variables k2 now.texte.now now.numero now.debut now.fin now.args.constats.old apres);
+  loop-i-measure = λ now. now.fin + 1 - now.i;
+}
+
+abbrev pub sudoers-alias_de_commandes {𝓁} : sudoers-alias_de_commandes-given {𝓁, _}
+sudoers-alias_de_commandes = record {
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin + 1) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → (apres : List Constat) → AliasCommandes k now.texte.now now.numero now.i now.fin now.constats.old apres
+          → (k2 : ℕ) × AliasCommandes k2 now.texte.now now.numero now.debut now.fin now.args.constats.old apres);
+  loop-i-measure = λ now. now.fin + 1 - now.i;
+}
+
+abbrev pub sudoers-commandes {𝓁} : sudoers-commandes-given {𝓁, _}
+sudoers-commandes = record {
+  loop-i = λ now. (now.debut ≤ now.i) × (now.i ≤ now.fin + 1) × (now.fin ≤ length now.texte.now)
+      × ((k : ℕ) → (e2 : sudoers-Etat) → (apres : List Constat)
+          → Commandes k now.texte.now now.numero now.i now.fin now.etat.old now.constats.old e2 apres
+          → (k2 : ℕ) × Commandes k2 now.texte.now now.numero now.debut now.fin now.args.etat.old now.args.constats.old e2 apres);
+  loop-i-measure = λ now. now.fin + 1 - now.i;
 }

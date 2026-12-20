@@ -6,9 +6,15 @@ pub mod Unicite
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, has_some, same_elements
-from Rattle.analyse.types use Constat, Regle
-from Rattle.analyse.crate.needs use octets-nombre-chiffres-preserved-goal, octets-nombre-returns-goal, sshd-algorithmes-loop-p-preserved-goal, sshd-lire_ligne-returns-goal, sshd-analyser-lignes-preserved-goal, sshd-analyser-returns-goal
-from Rattle.analyse.specs use Globales, Lignes, Sshd, Premier, PremierBlanc, SauteBlancs, EgalSansCasse, Algos, Faible, Si, constat, decimal, max64, nombre, separateur
+from Rattle.analyse.types use Constat, Regle, sudoers-Etat
+from Rattle.analyse.crate.needs use octets-nombre-chiffres-preserved-goal, octets-nombre-returns-goal, sshd-algorithmes-loop-p-preserved-goal, sshd-lire_ligne-returns-goal, sshd-analyser-lignes-preserved-goal, sshd-analyser-returns-goal,
+    sudoers-options-options-preserved-goal, sudoers-options-returns-goal,
+    sudoers-reglages-loop-i-preserved-goal, sudoers-reglages-returns-goal,
+    sudoers-variables-loop-i-preserved-goal, sudoers-variables-returns-goal,
+    sudoers-alias_de_commandes-loop-i-preserved-goal, sudoers-alias_de_commandes-returns-goal,
+    sudoers-commandes-loop-i-preserved-goal, sudoers-commandes-returns-goal,
+    sudoers-analyser-loop-debut-preserved-goal, sudoers-analyser-returns-goal
+from Rattle.analyse.specs use PasVariable, AliasCommandes, Commandes, LignesSudoers, Reglages, Variables, numero_suivant, EstEtiquette, EstOption, Options, Globales, Lignes, Sshd, Premier, PremierBlanc, SauteBlancs, EgalSansCasse, Algos, Faible, Si, constat, decimal, max64, nombre, separateur
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -200,5 +206,141 @@ sshd-analyser-returns known =
           ((f, fl, way.lire_ligne-r.result, way.lire_ligne-r.ensures.value, m2, v2, c2,
             way.appliquer.ensures.value, inl (feq, g)))
     | inr way ↦ absurd (omega only (dl, l1, way.lignes-test.is)) ]
+
+pub sudoers-options-options-preserved {𝓁} : sudoers-options-options-preserved-goal {𝓁}
+sudoers-options-options-preserved known =
+  let (dl, lf, fl, suite) = known.options.invariant in
+  let t = known.args.texte.now in
+  let fin = known.args.fin in
+  let i = known.options.i in
+  let e = known.options.etat in
+  let j = known.fin_mot-j.result in
+  let tj = known.fin_mot-j.ensures.value in
+  let lt = known.options-test.is in
+  elim known.if-est_etiquette.branch [
+      inl way ↦
+        let est : EstEtiquette t i j fin = (known.est_etiquette.ensures.value).0 way.if-est_etiquette.is in
+        let ts = way.sauter-i.ensures.value in
+        let e1 = way.borrow-marquer.new in
+        let i2 = way.sauter-i.result in
+        (omega only (dl, tj.0, ts.0, way.i-is), omega only (ts.1, way.i-is), fl,
+          λ k r e2 h.
+            let h2 : Options k t i2 fin e1 r e2 =
+              subst (λ z. Options k t i2 fin z r e2) way.etat-is
+                (subst (λ z. Options k t z fin known.if-est_etiquette.etat r e2) way.i-is h) in
+            suite (suc k) r e2 (inr (lt, j, tj, inl (est, e1, way.marquer.ensures.value, i2, ts, h2))))
+    | inr way ↦
+        let ne : ¬ EstEtiquette t i j fin =
+          λ h. grind ((known.est_etiquette.ensures.value).1 h, way.if-est_etiquette.is) in
+        let eo : EstOption t i j fin = (way.est_option.ensures.value).0 way.if-est_option.is in
+        let tx = way.fin_jeton.ensures.value in
+        let ts = way.sauter-i-then-est_option.ensures.value in
+        let i2 = way.sauter-i-then-est_option.result in
+        (omega only (dl, tj.0, tx.0, ts.0, way.i-is), omega only (ts.1, way.i-is), fl,
+          λ k r e2 h.
+            let h2 : Options k t i2 fin e r e2 =
+              subst (λ z. Options k t i2 fin z r e2) way.etat-is
+                (subst (λ z. Options k t z fin known.if-est_etiquette.etat r e2) way.i-is h) in
+            suite (suc k) r e2 (inr (lt, j, tj, inr (inl (ne, eo, way.fin_jeton.result, tx, i2, ts, h2))))) ]
+
+pub sudoers-options-returns {𝓁} : sudoers-options-returns-goal {𝓁}
+sudoers-options-returns known =
+  let (dl, lf, fl, suite) = known.options.invariant in
+  let t = known.args.texte.now in
+  let fin = known.args.fin in
+  let i = known.options.i in
+  let e = known.options.etat in
+  let fini : (k : ℕ) × Options k t known.args.debut fin known.args.etat.old i e = elim known.after-options.branch [
+      inl way ↦
+        let j = way.fin_mot-j.result in
+        let ne : ¬ EstEtiquette t i j fin =
+          λ h. grind ((way.est_etiquette.ensures.value).1 h, way.if-est_etiquette.is) in
+        let no : ¬ EstOption t i j fin =
+          λ h. grind ((way.est_option.ensures.value).1 h, way.if-est_option.is) in
+        suite 1 i e (inr (way.options-test.is, j, way.fin_mot-j.ensures.value, inr (inr (ne, no, refl, refl))))
+    | inr way ↦ suite 1 i e (inl (way.options-test.is, refl, refl)) ] in
+  let (k2, o2) = fini in
+  (dl, lf, k2, subst (λ z. Options k2 t known.args.debut fin known.args.etat.old i z) (sym known.end-etat) o2)
+
+pub sudoers-reglages-loop-i-preserved {𝓁} : sudoers-reglages-loop-i-preserved-goal {𝓁}
+sudoers-reglages-loop-i-preserved known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let st = known.pas_reglage-i.ensures.value in
+  (omega only (dl, st.0), st.1, fl,
+    λ k apres h. suite (suc k) apres (inr (known.loop-i-test.is, known.borrow-pas_reglage.new, known.pas_reglage-i.result, st, h)))
+
+pub sudoers-reglages-returns {𝓁} : sudoers-reglages-returns-goal {𝓁}
+sudoers-reglages-returns known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let (k2, m) = suite 1 known.loop-i.constats (inl (known.loop-i-test.is, refl)) in
+  (k2, subst (λ z. Reglages k2 known.args.texte.now known.args.numero known.args.debut known.args.fin known.args.constats.old z)
+    (sym known.end-constats) m)
+
+pub sudoers-variables-loop-i-preserved {𝓁} : sudoers-variables-loop-i-preserved-goal {𝓁}
+sudoers-variables-loop-i-preserved known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let st : PasVariable known.args.texte.now known.args.numero known.loop-i.i known.args.fin known.loop-i.constats
+      known.borrow-pas_variable.new known.pas_variable-i.result = known.pas_variable-i.ensures.value in
+  (omega only (dl, st.0), st.1, fl,
+    λ k apres h. suite (suc k) apres (inr (known.loop-i-test.is, known.borrow-pas_variable.new, known.pas_variable-i.result, st, h)))
+
+pub sudoers-variables-returns {𝓁} : sudoers-variables-returns-goal {𝓁}
+sudoers-variables-returns known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let (k2, m) = suite 1 known.loop-i.constats (inl (known.loop-i-test.is, refl)) in
+  (k2, subst (λ z. Variables k2 known.args.texte.now known.args.numero known.args.debut known.args.fin known.args.constats.old z)
+    (sym known.end-constats) m)
+
+pub sudoers-alias_de_commandes-loop-i-preserved {𝓁} : sudoers-alias_de_commandes-loop-i-preserved-goal {𝓁}
+sudoers-alias_de_commandes-loop-i-preserved known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let st = known.pas_alias-i.ensures.value in
+  (omega only (dl, st.0), st.1, fl,
+    λ k apres h. suite (suc k) apres (inr (known.loop-i-test.is, known.borrow-pas_alias.new, known.pas_alias-i.result, st, h)))
+
+pub sudoers-alias_de_commandes-returns {𝓁} : sudoers-alias_de_commandes-returns-goal {𝓁}
+sudoers-alias_de_commandes-returns known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let (k2, m) = suite 1 known.loop-i.constats (inl (known.loop-i-test.is, refl)) in
+  (k2, subst (λ z. AliasCommandes k2 known.args.texte.now known.args.numero known.args.debut known.args.fin known.args.constats.old z)
+    (sym known.end-constats) m)
+
+pub sudoers-commandes-loop-i-preserved {𝓁} : sudoers-commandes-loop-i-preserved-goal {𝓁}
+sudoers-commandes-loop-i-preserved known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let st = known.pas_commande-i.ensures.value in
+  (omega only (dl, st.0), st.1, fl,
+    λ k e2 apres h. suite (suc k) e2 apres
+      (inr (known.loop-i-test.is, known.borrow-pas_commande-2.new, known.borrow-pas_commande.new, known.pas_commande-i.result, st, h)))
+
+pub sudoers-commandes-returns {𝓁} : sudoers-commandes-returns-goal {𝓁}
+sudoers-commandes-returns known =
+  let (dl, lf, fl, suite) = known.loop-i.invariant in
+  let (k2, m) = suite 1 known.loop-i.etat known.loop-i.constats (inl (known.loop-i-test.is, refl, refl)) in
+  (k2, subst (λ z. Commandes k2 known.args.texte.now known.args.numero known.args.debut known.args.fin known.args.etat.old
+          known.args.constats.old z known.args.constats.new) (sym known.end-etat)
+        (subst (λ z. Commandes k2 known.args.texte.now known.args.numero known.args.debut known.args.fin known.args.etat.old
+          known.args.constats.old known.loop-i.etat z) (sym known.end-constats) m))
+
+pub sudoers-analyser-loop-debut-preserved {𝓁} : sudoers-analyser-loop-debut-preserved-goal {𝓁}
+sudoers-analyser-loop-debut-preserved known =
+  let (dl, suite) = known.loop-debut.invariant in
+  let t = known.args.texte.now in
+  let st = known.pas_ligne-fin.ensures.value in
+  let f = known.pas_ligne-fin.result in
+  let c2 = known.borrow-pas_ligne.new in
+  let lt : known.loop-debut.debut < length t = omega only (known.loop-debut-test.is, known.len.ensures.value) in
+  (omega only (known.debut.is, st.1),
+    λ k apres h.
+      let h2 : LignesSudoers k t (f + 1) (numero_suivant t known.loop-debut.numero known.loop-debut.debut f) c2 apres =
+        subst (λ z. LignesSudoers k t (f + 1) z c2 apres) known.suivant-numero.ensures.value
+          (subst (λ z. LignesSudoers k t z known.suivant-numero.result c2 apres) known.debut.is h) in
+      suite (suc k) apres (inr (lt, c2, f, st, h2)))
+
+pub sudoers-analyser-returns {𝓁} : sudoers-analyser-returns-goal {𝓁}
+sudoers-analyser-returns known =
+  let (dl, suite) = known.loop-debut.invariant in
+  suite 1 known.loop-debut.constats
+    (inl (omega only (known.loop-debut-test.is, known.len.ensures.value), refl))
 
 pub ruleset default_tactic = (auto, octet-or, exclusif)

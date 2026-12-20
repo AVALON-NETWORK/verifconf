@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from native.List use get_elem?, get_or, replicate, set
-from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue
+from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue, sudoers-Etat
 
 -- L'octet à la position `i`, s'il existe.
 abbrev pub octet : List ℕ → ℕ → Option ℕ
@@ -421,3 +421,543 @@ Lignes (suc k) t debut n m vues avant apres =
 -- première ligne, hors de tout bloc `Match`, sans option vue, sans constat.
 abbrev pub Sshd : List ℕ → List Constat → Type 0
 Sshd t r = (k : ℕ) × Lignes k t 0 1 false (replicate 21 None) [] r
+
+-- ── sudoers ──────────────────────────────────────────────────────────────
+
+abbrev pub chiffre : ℕ → Bool
+chiffre b = leb 48 b && leb b 57
+
+abbrev pub majuscule : ℕ → Bool
+majuscule b = leb 65 b && leb b 90
+
+abbrev pub lettre_minuscule : ℕ → Bool
+lettre_minuscule b = leb 97 b && leb b 122
+
+-- Lettre, chiffre ou `_`.
+abbrev pub de_mot : ℕ → Bool
+de_mot b = majuscule b || lettre_minuscule b || chiffre b || eqb b 95
+
+-- `r` est la première position de `[a..fin]` où `p` est faux, ou `fin`.
+abbrev pub Tant : (ℕ → Bool) → ℕ → ℕ → ℕ → Type 0
+Tant p a fin r = (a ≤ r) × (r ≤ fin) × ((k : ℕ) → a ≤ k → k < r → p k ≡ true) × ((r ≡ fin) ⊎ ((r < fin) × (p r ≡ false)))
+
+-- En remontant depuis `fin` : `p` vaut vrai sur `[r..fin]`, et `r` est `a` ou suit une position où `p` est faux.
+abbrev pub Recul : (ℕ → Bool) → ℕ → ℕ → ℕ → Type 0
+Recul p a fin r = (a ≤ r) × (r ≤ fin) × ((k : ℕ) → r ≤ k → k < fin → p k ≡ true) × ((r ≡ a) ⊎ ((a < r) × (p (r - 1) ≡ false)))
+
+-- Un blanc pour sudoers : blanc ASCII, saut de ligne, ou la barre oblique
+-- inverse d'une ligne continuée.
+abbrev pub blanc_s : List ℕ → ℕ → Bool
+blanc_s t i = blanc (get_or t i 0) || eqb (get_or t i 0) 10
+  || (eqb (get_or t i 0) 92 && ltb (i + 1) (length t) && eqb (get_or t (i + 1) 0) 10)
+
+-- Un saut de ligne qui termine la ligne logique commencée en `d` : il ne
+-- suit pas une barre oblique inverse.
+abbrev pub fin_logique : List ℕ → ℕ → ℕ → Bool
+fin_logique t d k = eqb (get_or t k 0) 10 && not (ltb d k && eqb (get_or t (k - 1) 0) 92)
+
+-- Les sauts de ligne de `t[d..d + k]`.
+abbrev pub sauts : List ℕ → ℕ → ℕ → ℕ
+sauts t d zero = 0
+sauts t d (suc k) = sauts t d k + cond (eqb (get_or t (d + k) 0) 10) 1 0
+
+-- Après `t[d..d + k]`, entre guillemets ou non.
+abbrev pub guillemets : List ℕ → ℕ → ℕ → Bool
+guillemets t d zero = false
+guillemets t d (suc k) = cond (eqb (get_or t (d + k) 0) 34) (not (guillemets t d k)) (guillemets t d k)
+
+-- `#` ouvre un commentaire en `k`, hors guillemets, sauf devant un chiffre (un uid).
+abbrev pub commentaire : List ℕ → ℕ → ℕ → ℕ → Bool
+commentaire t d f k = eqb (get_or t k 0) 35 && not (guillemets t d (k - d))
+  && not (ltb (k + 1) f && chiffre (get_or t (k + 1) 0))
+
+-- `t[a..b]` est le nom d'un alias : une majuscule puis des majuscules, chiffres ou `_`.
+abbrev pub Alias : List ℕ → ℕ → ℕ → Type 0
+Alias t a b = (a < b) × (majuscule (get_or t a 0) ≡ true)
+  × ((k : ℕ) → a ≤ k → k < b → (majuscule (get_or t k 0) || chiffre (get_or t k 0) || eqb (get_or t k 0) 95) ≡ true)
+
+-- Les étiquettes de commande, dans l'ordre de `ETIQUETTES`.
+abbrev pub etiquettes : List (List ℕ)
+etiquettes =
+  (78 ∷ 79 ∷ 80 ∷ 65 ∷ 83 ∷ 83 ∷ 87 ∷ 68 ∷ [])
+  ∷ (80 ∷ 65 ∷ 83 ∷ 83 ∷ 87 ∷ 68 ∷ [])
+  ∷ (78 ∷ 79 ∷ 69 ∷ 88 ∷ 69 ∷ 67 ∷ [])
+  ∷ (69 ∷ 88 ∷ 69 ∷ 67 ∷ [])
+  ∷ (83 ∷ 69 ∷ 84 ∷ 69 ∷ 78 ∷ 86 ∷ [])
+  ∷ (78 ∷ 79 ∷ 83 ∷ 69 ∷ 84 ∷ 69 ∷ 78 ∷ 86 ∷ [])
+  ∷ (76 ∷ 79 ∷ 71 ∷ 95 ∷ 73 ∷ 78 ∷ 80 ∷ 85 ∷ 84 ∷ [])
+  ∷ (78 ∷ 79 ∷ 76 ∷ 79 ∷ 71 ∷ 95 ∷ 73 ∷ 78 ∷ 80 ∷ 85 ∷ 84 ∷ [])
+  ∷ (76 ∷ 79 ∷ 71 ∷ 95 ∷ 79 ∷ 85 ∷ 84 ∷ 80 ∷ 85 ∷ 84 ∷ [])
+  ∷ (78 ∷ 79 ∷ 76 ∷ 79 ∷ 71 ∷ 95 ∷ 79 ∷ 85 ∷ 84 ∷ 80 ∷ 85 ∷ 84 ∷ [])
+  ∷ (77 ∷ 65 ∷ 73 ∷ 76 ∷ [])
+  ∷ (78 ∷ 79 ∷ 77 ∷ 65 ∷ 73 ∷ 76 ∷ [])
+  ∷ (70 ∷ 79 ∷ 76 ∷ 76 ∷ 79 ∷ 87 ∷ [])
+  ∷ (78 ∷ 79 ∷ 70 ∷ 79 ∷ 76 ∷ 76 ∷ 79 ∷ 87 ∷ [])
+  ∷ (73 ∷ 78 ∷ 84 ∷ 69 ∷ 82 ∷ 67 ∷ 69 ∷ 80 ∷ 84 ∷ [])
+  ∷ (78 ∷ 79 ∷ 73 ∷ 78 ∷ 84 ∷ 69 ∷ 82 ∷ 67 ∷ 69 ∷ 80 ∷ 84 ∷ [])
+  ∷ []
+
+-- `t[a..b]` est une étiquette.
+abbrev pub Etiquette : List ℕ → ℕ → ℕ → Type 0
+Etiquette t a b = (k : ℕ) × (w : List ℕ) × (get_elem? etiquettes k ≡ Some w) × Egal t a b w
+
+-- Les programmes qui ouvrent un shell ou lisent et écrivent tout fichier, dans l'ordre de `ECHAPPEMENTS`.
+abbrev pub echappements : List (List ℕ)
+echappements =
+  (115 ∷ 104 ∷ [])
+  ∷ (98 ∷ 97 ∷ 115 ∷ 104 ∷ [])
+  ∷ (100 ∷ 97 ∷ 115 ∷ 104 ∷ [])
+  ∷ (122 ∷ 115 ∷ 104 ∷ [])
+  ∷ (107 ∷ 115 ∷ 104 ∷ [])
+  ∷ (99 ∷ 115 ∷ 104 ∷ [])
+  ∷ (116 ∷ 99 ∷ 115 ∷ 104 ∷ [])
+  ∷ (102 ∷ 105 ∷ 115 ∷ 104 ∷ [])
+  ∷ (98 ∷ 117 ∷ 115 ∷ 121 ∷ 98 ∷ 111 ∷ 120 ∷ [])
+  ∷ (101 ∷ 110 ∷ 118 ∷ [])
+  ∷ (118 ∷ 105 ∷ [])
+  ∷ (118 ∷ 105 ∷ 109 ∷ [])
+  ∷ (118 ∷ 105 ∷ 101 ∷ 119 ∷ [])
+  ∷ (118 ∷ 105 ∷ 109 ∷ 100 ∷ 105 ∷ 102 ∷ 102 ∷ [])
+  ∷ (114 ∷ 118 ∷ 105 ∷ 109 ∷ [])
+  ∷ (110 ∷ 118 ∷ 105 ∷ 109 ∷ [])
+  ∷ (101 ∷ 120 ∷ [])
+  ∷ (101 ∷ 100 ∷ [])
+  ∷ (110 ∷ 97 ∷ 110 ∷ 111 ∷ [])
+  ∷ (112 ∷ 105 ∷ 99 ∷ 111 ∷ [])
+  ∷ (101 ∷ 109 ∷ 97 ∷ 99 ∷ 115 ∷ [])
+  ∷ (108 ∷ 101 ∷ 115 ∷ 115 ∷ [])
+  ∷ (109 ∷ 111 ∷ 114 ∷ 101 ∷ [])
+  ∷ (109 ∷ 111 ∷ 115 ∷ 116 ∷ [])
+  ∷ (109 ∷ 97 ∷ 110 ∷ [])
+  ∷ (112 ∷ 103 ∷ [])
+  ∷ (102 ∷ 105 ∷ 110 ∷ 100 ∷ [])
+  ∷ (97 ∷ 119 ∷ 107 ∷ [])
+  ∷ (103 ∷ 97 ∷ 119 ∷ 107 ∷ [])
+  ∷ (109 ∷ 97 ∷ 119 ∷ 107 ∷ [])
+  ∷ (110 ∷ 97 ∷ 119 ∷ 107 ∷ [])
+  ∷ (116 ∷ 99 ∷ 108 ∷ 115 ∷ 104 ∷ [])
+  ∷ (119 ∷ 105 ∷ 115 ∷ 104 ∷ [])
+  ∷ (101 ∷ 120 ∷ 112 ∷ 101 ∷ 99 ∷ 116 ∷ [])
+  ∷ (103 ∷ 100 ∷ 98 ∷ [])
+  ∷ (115 ∷ 116 ∷ 114 ∷ 97 ∷ 99 ∷ 101 ∷ [])
+  ∷ (108 ∷ 116 ∷ 114 ∷ 97 ∷ 99 ∷ 101 ∷ [])
+  ∷ (116 ∷ 97 ∷ 114 ∷ [])
+  ∷ (122 ∷ 105 ∷ 112 ∷ [])
+  ∷ (114 ∷ 115 ∷ 121 ∷ 110 ∷ 99 ∷ [])
+  ∷ (115 ∷ 99 ∷ 112 ∷ [])
+  ∷ (115 ∷ 102 ∷ 116 ∷ 112 ∷ [])
+  ∷ (102 ∷ 116 ∷ 112 ∷ [])
+  ∷ (103 ∷ 105 ∷ 116 ∷ [])
+  ∷ (115 ∷ 115 ∷ 104 ∷ [])
+  ∷ (110 ∷ 109 ∷ 97 ∷ 112 ∷ [])
+  ∷ (116 ∷ 101 ∷ 101 ∷ [])
+  ∷ (99 ∷ 112 ∷ [])
+  ∷ (109 ∷ 118 ∷ [])
+  ∷ (100 ∷ 100 ∷ [])
+  ∷ (99 ∷ 104 ∷ 109 ∷ 111 ∷ 100 ∷ [])
+  ∷ (99 ∷ 104 ∷ 111 ∷ 119 ∷ 110 ∷ [])
+  ∷ (105 ∷ 110 ∷ 115 ∷ 116 ∷ 97 ∷ 108 ∷ 108 ∷ [])
+  ∷ (108 ∷ 110 ∷ [])
+  ∷ (106 ∷ 111 ∷ 117 ∷ 114 ∷ 110 ∷ 97 ∷ 108 ∷ 99 ∷ 116 ∷ 108 ∷ [])
+  ∷ (115 ∷ 121 ∷ 115 ∷ 116 ∷ 101 ∷ 109 ∷ 99 ∷ 116 ∷ 108 ∷ [])
+  ∷ (100 ∷ 111 ∷ 99 ∷ 107 ∷ 101 ∷ 114 ∷ [])
+  ∷ (112 ∷ 111 ∷ 100 ∷ 109 ∷ 97 ∷ 110 ∷ [])
+  ∷ (97 ∷ 112 ∷ 116 ∷ [])
+  ∷ (97 ∷ 112 ∷ 116 ∷ 45 ∷ 103 ∷ 101 ∷ 116 ∷ [])
+  ∷ (100 ∷ 112 ∷ 107 ∷ 103 ∷ [])
+  ∷ (114 ∷ 112 ∷ 109 ∷ [])
+  ∷ (121 ∷ 117 ∷ 109 ∷ [])
+  ∷ (100 ∷ 110 ∷ 102 ∷ [])
+  ∷ (112 ∷ 97 ∷ 99 ∷ 109 ∷ 97 ∷ 110 ∷ [])
+  ∷ (109 ∷ 97 ∷ 107 ∷ 101 ∷ [])
+  ∷ (115 ∷ 99 ∷ 114 ∷ 105 ∷ 112 ∷ 116 ∷ [])
+  ∷ (115 ∷ 111 ∷ 99 ∷ 97 ∷ 116 ∷ [])
+  ∷ (99 ∷ 114 ∷ 111 ∷ 110 ∷ 116 ∷ 97 ∷ 98 ∷ [])
+  ∷ (109 ∷ 111 ∷ 117 ∷ 110 ∷ 116 ∷ [])
+  ∷ (115 ∷ 101 ∷ 100 ∷ [])
+  ∷ (120 ∷ 97 ∷ 114 ∷ 103 ∷ 115 ∷ [])
+  ∷ []
+
+-- Les interpréteurs, dans l'ordre de `INTERPRETES`.
+abbrev pub interpretes : List (List ℕ)
+interpretes =
+  (112 ∷ 121 ∷ 116 ∷ 104 ∷ 111 ∷ 110 ∷ [])
+  ∷ (112 ∷ 101 ∷ 114 ∷ 108 ∷ [])
+  ∷ (114 ∷ 117 ∷ 98 ∷ 121 ∷ [])
+  ∷ (112 ∷ 104 ∷ 112 ∷ [])
+  ∷ (108 ∷ 117 ∷ 97 ∷ [])
+  ∷ (110 ∷ 111 ∷ 100 ∷ 101 ∷ [])
+  ∷ (112 ∷ 105 ∷ 112 ∷ [])
+  ∷ []
+
+-- Le nom `t[a..b]` est un programme d'échappement, ou un interpréteur suivi
+-- de chiffres et de points (`python3.12`).
+abbrev pub Echappement : List ℕ → ℕ → ℕ → Type 0
+Echappement t a b =
+  ((k : ℕ) × (w : List ℕ) × (get_elem? echappements k ≡ Some w) × Egal t a b w)
+  ⊎ ((k : ℕ) × (w : List ℕ) × (get_elem? interpretes k ≡ Some w) × (length w ≤ b - a) × Egal t a (a + length w) w
+      × ((m : ℕ) → a + length w ≤ m → m < b → (chiffre (get_or t m 0) || eqb (get_or t m 0) 46) ≡ true))
+
+-- Les variables qui font exécuter du code, dans l'ordre de `VARIABLES`.
+abbrev pub variables : List (List ℕ)
+variables =
+  (76 ∷ 68 ∷ 95 ∷ 80 ∷ 82 ∷ 69 ∷ 76 ∷ 79 ∷ 65 ∷ 68 ∷ [])
+  ∷ (76 ∷ 68 ∷ 95 ∷ 76 ∷ 73 ∷ 66 ∷ 82 ∷ 65 ∷ 82 ∷ 89 ∷ 95 ∷ 80 ∷ 65 ∷ 84 ∷ 72 ∷ [])
+  ∷ (76 ∷ 68 ∷ 95 ∷ 65 ∷ 85 ∷ 68 ∷ 73 ∷ 84 ∷ [])
+  ∷ (80 ∷ 89 ∷ 84 ∷ 72 ∷ 79 ∷ 78 ∷ 80 ∷ 65 ∷ 84 ∷ 72 ∷ [])
+  ∷ (80 ∷ 89 ∷ 84 ∷ 72 ∷ 79 ∷ 78 ∷ 83 ∷ 84 ∷ 65 ∷ 82 ∷ 84 ∷ 85 ∷ 80 ∷ [])
+  ∷ (80 ∷ 69 ∷ 82 ∷ 76 ∷ 53 ∷ 76 ∷ 73 ∷ 66 ∷ [])
+  ∷ (80 ∷ 69 ∷ 82 ∷ 76 ∷ 53 ∷ 79 ∷ 80 ∷ 84 ∷ [])
+  ∷ (82 ∷ 85 ∷ 66 ∷ 89 ∷ 76 ∷ 73 ∷ 66 ∷ [])
+  ∷ (82 ∷ 85 ∷ 66 ∷ 89 ∷ 79 ∷ 80 ∷ 84 ∷ [])
+  ∷ (78 ∷ 79 ∷ 68 ∷ 69 ∷ 95 ∷ 79 ∷ 80 ∷ 84 ∷ 73 ∷ 79 ∷ 78 ∷ 83 ∷ [])
+  ∷ (66 ∷ 65 ∷ 83 ∷ 72 ∷ 95 ∷ 69 ∷ 78 ∷ 86 ∷ [])
+  ∷ (69 ∷ 78 ∷ 86 ∷ [])
+  ∷ (83 ∷ 72 ∷ 69 ∷ 76 ∷ 76 ∷ 79 ∷ 80 ∷ 84 ∷ 83 ∷ [])
+  ∷ (80 ∷ 83 ∷ 52 ∷ [])
+  ∷ []
+
+-- Le mot qui finit en `j` (sans remonter avant `d`) est une étiquette.
+abbrev pub ApresEtiquette : List ℕ → ℕ → ℕ → Type 0
+ApresEtiquette t d j = (a : ℕ) × Recul (λ k. de_mot (get_or t k 0)) d j a × Etiquette t a j
+
+-- La profondeur de parenthèses après `t[d..d + k]`, jamais négative.
+abbrev pub profondeur : List ℕ → ℕ → ℕ → ℕ
+profondeur t d zero = 0
+profondeur t d (suc k) = cond (eqb (get_or t (d + k) 0) 40) (profondeur t d k + 1)
+  (cond (eqb (get_or t (d + k) 0) 41) (profondeur t d k - 1) (profondeur t d k))
+
+-- L'octet `t[j]` termine la commande commencée en `d` : une virgule hors
+-- parenthèses, ou un `:` hors parenthèses qui ne suit pas une étiquette (il
+-- ouvre alors une autre liste d'hôtes).
+abbrev pub Coupe : List ℕ → ℕ → ℕ → Type 0
+Coupe t d j = (profondeur t d (j - d) ≡ 0)
+  × ((get_or t j 0 ≡ 44) ⊎ ((get_or t j 0 ≡ 58) × ¬ ApresEtiquette t d j))
+
+-- La commande commencée en `d` finit en `r` : la première coupure, ou `f`.
+abbrev pub FinCommande : List ℕ → ℕ → ℕ → ℕ → Type 0
+FinCommande t d f r = (d ≤ r) × (r ≤ f) × ((k : ℕ) → d ≤ k → k < r → ¬ Coupe t d k) × ((r ≡ f) ⊎ ((r < f) × Coupe t d r))
+
+abbrev pub mot-nopasswd : List ℕ
+mot-nopasswd = 78 ∷ 79 ∷ 80 ∷ 65 ∷ 83 ∷ 83 ∷ 87 ∷ 68 ∷ []
+
+abbrev pub mot-passwd : List ℕ
+mot-passwd = 80 ∷ 65 ∷ 83 ∷ 83 ∷ 87 ∷ 68 ∷ []
+
+abbrev pub mot-setenv : List ℕ
+mot-setenv = 83 ∷ 69 ∷ 84 ∷ 69 ∷ 78 ∷ 86 ∷ []
+
+abbrev pub mot-nosetenv : List ℕ
+mot-nosetenv = 78 ∷ 79 ∷ 83 ∷ 69 ∷ 84 ∷ 69 ∷ 78 ∷ 86 ∷ []
+
+abbrev pub mot-all : List ℕ
+mot-all = 65 ∷ 76 ∷ 76 ∷ []
+
+abbrev pub mot-sudoedit : List ℕ
+mot-sudoedit = 115 ∷ 117 ∷ 100 ∷ 111 ∷ 101 ∷ 100 ∷ 105 ∷ 116 ∷ []
+
+-- Après l'utilisateur cible `(…)` qui commence en `i` (jusqu'à `)`, ou `f`),
+-- et ses blancs ; `i` sans cible.
+abbrev pub ApresCible : List ℕ → ℕ → ℕ → ℕ → Type 0
+ApresCible t i f r =
+  ((i < f) × (get_or t i 0 ≡ 40) × (k : ℕ) × Tant (λ x. not (eqb (get_or t x 0) 41)) i f k
+      × Tant (λ x. blanc_s t x) (cond (ltb k f) (k + 1) k) f r)
+  ⊎ (¬ ((i < f) × (get_or t i 0 ≡ 40)) × (r ≡ i))
+
+abbrev pub avec_sans_mot_de_passe : sudoers-Etat → Bool → sudoers-Etat
+avec_sans_mot_de_passe e b = record { tous = e.tous; sans_mot_de_passe = b; setenv = e.setenv; setenv_signale = e.setenv_signale; }
+
+abbrev pub avec_setenv : sudoers-Etat → Bool → sudoers-Etat
+avec_setenv e b = record { tous = e.tous; sans_mot_de_passe = e.sans_mot_de_passe; setenv = b; setenv_signale = e.setenv_signale; }
+
+abbrev pub avec_signale : sudoers-Etat → sudoers-Etat
+avec_signale e = record { tous = e.tous; sans_mot_de_passe = e.sans_mot_de_passe; setenv = e.setenv; setenv_signale = true; }
+
+-- L'étiquette `t[i..j]` : NOPASSWD et PASSWD règlent le mot de passe, SETENV
+-- et NOSETENV le choix de l'environnement ; les autres ne changent rien ici.
+abbrev pub Marque : List ℕ → ℕ → ℕ → sudoers-Etat → sudoers-Etat → Type 0
+Marque t i j e e2 =
+  (Egal t i j mot-nopasswd × (e2 ≡ avec_sans_mot_de_passe e true))
+  ⊎ (¬ Egal t i j mot-nopasswd × Egal t i j mot-passwd × (e2 ≡ avec_sans_mot_de_passe e false))
+  ⊎ (¬ Egal t i j mot-nopasswd × ¬ Egal t i j mot-passwd × Egal t i j mot-setenv × (e2 ≡ avec_setenv e true))
+  ⊎ (¬ Egal t i j mot-nopasswd × ¬ Egal t i j mot-passwd × ¬ Egal t i j mot-setenv × Egal t i j mot-nosetenv
+      × (e2 ≡ avec_setenv e false))
+  ⊎ (¬ Egal t i j mot-nopasswd × ¬ Egal t i j mot-passwd × ¬ Egal t i j mot-setenv × ¬ Egal t i j mot-nosetenv
+      × (e2 ≡ e))
+
+-- Une étiquette `MOT:` en `i`, suivie de blancs.
+abbrev pub EstEtiquette : List ℕ → ℕ → ℕ → ℕ → Type 0
+EstEtiquette t i j f = (i < j) × (j < f) × (get_or t j 0 ≡ 58) × Etiquette t i j
+
+-- Une option `NOM=valeur` en `i`.
+abbrev pub EstOption : List ℕ → ℕ → ℕ → ℕ → Type 0
+EstOption t i j f = (i < j) × (j < f) × (get_or t j 0 ≡ 61) × Alias t i j
+
+-- Les étiquettes et options lues à partir de `i`, en `k` pas au plus : la
+-- commande commence en `r`, et l'état devient `e2`.
+abbrev pub Options : ℕ → List ℕ → ℕ → ℕ → sudoers-Etat → ℕ → sudoers-Etat → Type 0
+Options zero t i f e r e2 = ⊥
+Options (suc k) t i f e r e2 =
+  ((f ≤ i) × (r ≡ i) × (e2 ≡ e))
+  ⊎ ((i < f) × (j : ℕ) × Tant (λ x. de_mot (get_or t x 0)) i f j
+      × ((EstEtiquette t i j f × (e1 : sudoers-Etat) × Marque t i j e e1
+            × (i2 : ℕ) × Tant (λ x. blanc_s t x) (j + 1) f i2 × Options k t i2 f e1 r e2)
+        ⊎ (¬ EstEtiquette t i j f × EstOption t i j f
+            × (x : ℕ) × Tant (λ y. not (blanc_s t y)) j f x × (i2 : ℕ) × Tant (λ y. blanc_s t y) x f i2
+            × Options k t i2 f e r e2)
+        ⊎ (¬ EstEtiquette t i j f × ¬ EstOption t i j f × (r ≡ i) × (e2 ≡ e))))
+
+-- SUD11, une fois par ligne.
+abbrev pub SetenvUneFois : ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → Type 0
+SetenvUneFois n i f e avant e2 apres =
+  ((e.setenv ≡ true) × (e.setenv_signale ≡ false) × (e2 ≡ avec_signale e)
+      × (apres ≡ avant ++ [ constat Regle.SetenvAutorise n i f ]))
+  ⊎ (¬ ((e.setenv ≡ true) × (e.setenv_signale ≡ false)) × (e2 ≡ e) × (apres ≡ avant))
+
+-- SUD06 si la règle vaut pour tous les utilisateurs, puis SUD05 sous NOPASSWD.
+abbrev pub ReglesTout : ℕ → ℕ → ℕ → sudoers-Etat → List Constat → List Constat → Type 0
+ReglesTout n i c e avant apres = (mid : List Constat)
+  × Si (e.tous ≡ true) (constat Regle.ToutPourTous n i c) avant mid
+  × Si (e.sans_mot_de_passe ≡ true) (constat Regle.ToutSansMotDePasse n i c) mid apres
+
+-- Un joker (`*`, `?` ou `[`) dans `t[i..f]`.
+abbrev pub Joker : List ℕ → ℕ → ℕ → Type 0
+Joker t i f = (k : ℕ) × (i ≤ k) × (k < f)
+  × ((get_or t k 0 ≡ 42) ⊎ (get_or t k 0 ≡ 63) ⊎ (get_or t k 0 ≡ 91))
+
+-- SUD09 pour un chemin relatif, SUD07 si le nom (après le dernier `/`) est un
+-- échappement, SUD08 si la commande ou ses arguments ont un joker.
+abbrev pub ReglesChemin : List ℕ → ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+ReglesChemin t n i c f avant apres = (m1 : List Constat)
+  × Si (get_or t i 0 ≢ 47) (constat Regle.CheminRelatif n i c) avant m1
+  × (base : ℕ) × Recul (λ k. not (eqb (get_or t k 0) 47)) i c base
+  × (m2 : List Constat) × Si (Echappement t base c) (constat Regle.EchappementShell n i c) m1 m2
+  × Si (Joker t i f) (constat Regle.Joker n i f) m2 apres
+
+-- Les règles de la commande qui commence en `i` : rien sans commande ; SUD10
+-- pour une négation ; sinon SUD11, puis les règles de `ALL`, rien pour un
+-- alias de commandes ou sudoedit, et celles d'un chemin.
+abbrev pub Verifier : List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → Type 0
+Verifier t n i f e avant e2 apres =
+  ((i ≡ f) × (e2 ≡ e) × (apres ≡ avant))
+  ⊎ ((i < f) × (get_or t i 0 ≡ 33) × (e2 ≡ e) × (apres ≡ avant ++ [ constat Regle.Negation n i f ]))
+  ⊎ ((i < f) × (get_or t i 0 ≢ 33) × (c : ℕ) × Tant (λ x. not (blanc_s t x)) i f c
+      × (m1 : List Constat) × SetenvUneFois n i f e avant e2 m1
+      × ((Egal t i c mot-all × ReglesTout n i c e2 m1 apres)
+        ⊎ (¬ Egal t i c mot-all × (Alias t i c ⊎ Egal t i c mot-sudoedit) × (apres ≡ m1))
+        ⊎ (¬ Egal t i c mot-all × ¬ (Alias t i c ⊎ Egal t i c mot-sudoedit) × ReglesChemin t n i c f m1 apres)))
+
+-- Une commande `t[d..fb]` : sans ses blancs, après l'utilisateur cible, les
+-- étiquettes et les options.
+abbrev pub Commande : List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → Type 0
+Commande t n d fb e avant e2 apres =
+  (f : ℕ) × Recul (λ x. blanc_s t x) d fb f
+  × (i0 : ℕ) × Tant (λ x. blanc_s t x) d f i0
+  × (i1 : ℕ) × ApresCible t i0 f i1
+  × (k : ℕ) × (i2 : ℕ) × (e1 : sudoers-Etat) × Options k t i1 f e i2 e1
+  × Verifier t n i2 f e1 avant e2 apres
+
+abbrev pub mot-defaults : List ℕ
+mot-defaults = 68 ∷ 101 ∷ 102 ∷ 97 ∷ 117 ∷ 108 ∷ 116 ∷ 115 ∷ []
+
+abbrev pub mot-cmnd_alias : List ℕ
+mot-cmnd_alias = 67 ∷ 109 ∷ 110 ∷ 100 ∷ 95 ∷ 65 ∷ 108 ∷ 105 ∷ 97 ∷ 115 ∷ []
+
+abbrev pub mot-cmd_alias : List ℕ
+mot-cmd_alias = 67 ∷ 109 ∷ 100 ∷ 95 ∷ 65 ∷ 108 ∷ 105 ∷ 97 ∷ 115 ∷ []
+
+abbrev pub mot-user_alias : List ℕ
+mot-user_alias = 85 ∷ 115 ∷ 101 ∷ 114 ∷ 95 ∷ 65 ∷ 108 ∷ 105 ∷ 97 ∷ 115 ∷ []
+
+abbrev pub mot-runas_alias : List ℕ
+mot-runas_alias = 82 ∷ 117 ∷ 110 ∷ 97 ∷ 115 ∷ 95 ∷ 65 ∷ 108 ∷ 105 ∷ 97 ∷ 115 ∷ []
+
+abbrev pub mot-host_alias : List ℕ
+mot-host_alias = 72 ∷ 111 ∷ 115 ∷ 116 ∷ 95 ∷ 65 ∷ 108 ∷ 105 ∷ 97 ∷ 115 ∷ []
+
+abbrev pub mot-authenticate : List ℕ
+mot-authenticate = 97 ∷ 117 ∷ 116 ∷ 104 ∷ 101 ∷ 110 ∷ 116 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 101 ∷ []
+
+abbrev pub mot-env_reset : List ℕ
+mot-env_reset = 101 ∷ 110 ∷ 118 ∷ 95 ∷ 114 ∷ 101 ∷ 115 ∷ 101 ∷ 116 ∷ []
+
+abbrev pub mot-visiblepw : List ℕ
+mot-visiblepw = 118 ∷ 105 ∷ 115 ∷ 105 ∷ 98 ∷ 108 ∷ 101 ∷ 112 ∷ 119 ∷ []
+
+abbrev pub mot-env_keep : List ℕ
+mot-env_keep = 101 ∷ 110 ∷ 118 ∷ 95 ∷ 107 ∷ 101 ∷ 101 ∷ 112 ∷ []
+
+abbrev pub mot-diese_include : List ℕ
+mot-diese_include = 35 ∷ 105 ∷ 110 ∷ 99 ∷ 108 ∷ 117 ∷ 100 ∷ 101 ∷ []
+
+abbrev pub mot-arobase_include : List ℕ
+mot-arobase_include = 64 ∷ 105 ∷ 110 ∷ 99 ∷ 108 ∷ 117 ∷ 100 ∷ 101 ∷ []
+
+-- Un état neuf pour une règle.
+abbrev pub etat_neuf : Bool → sudoers-Etat
+etat_neuf b = record { tous = b; sans_mot_de_passe = false; setenv = false; setenv_signale = false; }
+
+-- La liste des commandes `t[i..f]`, en `k` pas au plus : chaque commande va
+-- jusqu'à sa coupure ; après un `:` (autre liste d'hôtes), la suite reprend
+-- après le `=` suivant.
+-- Après la commande qui finit en `j` : la suivante, ou après le `=` qui
+-- suit un `:` (autre liste d'hôtes).
+abbrev pub Reprise : List ℕ → ℕ → ℕ → ℕ → Type 0
+Reprise t j f r =
+  ((j < f) × (get_or t j 0 ≡ 58) × (x : ℕ) × Premier t 61 (j + 1) f x × (r ≡ x + 1))
+  ⊎ (¬ ((j < f) × (get_or t j 0 ≡ 58)) × (r ≡ j + 1))
+
+-- La commande qui commence en `i` jusqu'à sa coupure, puis la reprise `r`.
+abbrev pub PasCommande : List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → ℕ → Type 0
+PasCommande t n i f e avant e2 apres r = (i < r) × (r ≤ f + 1)
+  × (j : ℕ) × FinCommande t i f j × Commande t n i j e avant e2 apres × Reprise t j f r
+
+abbrev pub Commandes : ℕ → List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → Type 0
+Commandes zero t n i f e avant e2 apres = ⊥
+Commandes (suc k) t n i f e avant e2 apres =
+  ((f ≤ i) × (e2 ≡ e) × (apres ≡ avant))
+  ⊎ ((i < f) × (e1 : sudoers-Etat) × (mid : List Constat) × (r : ℕ) × PasCommande t n i f e avant e1 mid r
+      × Commandes k t n r f e1 mid e2 apres)
+
+-- La règle vaut pour tous les utilisateurs : son premier mot est `ALL`, seul.
+abbrev pub PourTous : List ℕ → ℕ → ℕ → ℕ → Type 0
+PourTous t d u f = Egal t d u mot-all × ((u ≡ f) ⊎ ((u < f) × (blanc_s t u ≡ true)))
+
+-- `utilisateurs hôtes = commandes` : rien sans `=` ; sinon les commandes après
+-- le premier `=`, avec un état neuf.
+abbrev pub RegleUtilisateur : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+RegleUtilisateur t n d f avant apres = (e : ℕ) × Premier t 61 d f e
+  × (((e ≡ f) × (apres ≡ avant))
+    ⊎ ((e < f) × (u : ℕ) × Tant (λ x. de_mot (get_or t x 0)) d f u × (b : Bool) × ((b ≡ true) ↔ PourTous t d u f)
+        × (k : ℕ) × (e2 : sudoers-Etat) × Commandes k t n (e + 1) f (etat_neuf b) avant e2 apres))
+
+-- Une définition `NOM = commandes` d'alias, dans `t[i..j]`.
+abbrev pub Definition : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Definition t n i j avant apres = (e : ℕ) × Premier t 61 i j e
+  × (((e < j) × (k : ℕ) × (e2 : sudoers-Etat) × Commandes k t n (e + 1) j (etat_neuf false) avant e2 apres)
+    ⊎ ((e ≡ j) × (apres ≡ avant)))
+
+-- La définition d'alias qui commence en `i`, jusqu'au `:` suivant.
+abbrev pub PasAlias : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → ℕ → Type 0
+PasAlias t n i f avant apres r = (i < r) × (r ≤ f + 1) × (j : ℕ) × Premier t 58 i f j × Definition t n i j avant apres × (r ≡ j + 1)
+
+-- Les définitions d'alias de commandes séparées par `:`, en `k` pas au plus.
+abbrev pub AliasCommandes : ℕ → List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+AliasCommandes zero t n i f avant apres = ⊥
+AliasCommandes (suc k) t n i f avant apres =
+  ((f ≤ i) × (apres ≡ avant))
+  ⊎ ((i < f) × (mid : List Constat) × (r : ℕ) × PasAlias t n i f avant mid r × AliasCommandes k t n r f mid apres)
+
+-- Le nom `t[i..j]` est une variable dangereuse.
+abbrev pub Dangereuse : List ℕ → ℕ → ℕ → Type 0
+Dangereuse t i j = (k : ℕ) × (w : List ℕ) × (get_elem? variables k ≡ Some w) × Egal t i j w
+
+-- Le nom qui commence en `i` (SUD03 s'il est dangereux), ou l'octet `i`.
+abbrev pub PasVariable : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → ℕ → Type 0
+PasVariable t n i f avant apres r = (i < r) × (r ≤ f + 1)
+  × (((de_mot (get_or t i 0) ≡ false) × (r ≡ i + 1) × (apres ≡ avant))
+    ⊎ ((de_mot (get_or t i 0) ≡ true) × Tant (λ x. de_mot (get_or t x 0)) (i + 1) f r
+        × Si (Dangereuse t i r) (constat Regle.VariableDangereuse n i r) avant apres))
+
+-- Les noms de la liste `env_keep` à partir de `i`, en `k` pas au plus.
+abbrev pub Variables : ℕ → List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Variables zero t n i f avant apres = ⊥
+Variables (suc k) t n i f avant apres =
+  ((f ≤ i) × (apres ≡ avant))
+  ⊎ ((i < f) × (mid : List Constat) × (r : ℕ) × PasVariable t n i f avant mid r × Variables k t n r f mid apres)
+
+-- `!authenticate` (SUD01) ou `!env_reset` (SUD02), dans `t[d..f]`.
+abbrev pub ReglageNie : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+ReglageNie t n d f avant apres =
+  (a : ℕ) × Tant (λ x. blanc_s t x) (d + 1) f a × (b : ℕ) × Tant (λ x. de_mot (get_or t x 0)) a f b
+  × ((Egal t a b mot-authenticate × (apres ≡ avant ++ [ constat Regle.SansAuthentification n d f ]))
+    ⊎ (¬ Egal t a b mot-authenticate × Egal t a b mot-env_reset × (apres ≡ avant ++ [ constat Regle.EnvironnementGarde n d f ]))
+    ⊎ (¬ Egal t a b mot-authenticate × ¬ Egal t a b mot-env_reset × (apres ≡ avant)))
+
+-- La liste d'`env_keep = …` ou `env_keep += …`, après le nom `t[..b]`.
+abbrev pub EnvKeep : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+EnvKeep t n b f avant apres = (v : ℕ) × Tant (λ x. blanc_s t x) b f v
+  × (w : ℕ) × (((v < f) × (get_or t v 0 ≡ 43) × (w ≡ v + 1)) ⊎ (¬ ((v < f) × (get_or t v 0 ≡ 43)) × (w ≡ v)))
+  × (((w < f) × (get_or t w 0 ≡ 61) × (k : ℕ) × Variables k t n (w + 1) f avant apres)
+    ⊎ (¬ ((w < f) × (get_or t w 0 ≡ 61)) × (apres ≡ avant)))
+
+-- `visiblepw` seul (SUD04), ou `env_keep` (SUD03), dans `t[d..f]`.
+abbrev pub ReglagePose : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+ReglagePose t n d f avant apres = (b : ℕ) × Tant (λ x. de_mot (get_or t x 0)) d f b
+  × ((Egal t d b mot-visiblepw × (s : ℕ) × Tant (λ x. blanc_s t x) b f s
+        × Si (s ≡ f) (constat Regle.MotDePasseVisible n d f) avant apres)
+    ⊎ (¬ Egal t d b mot-visiblepw × Egal t d b mot-env_keep × EnvKeep t n b f avant apres)
+    ⊎ (¬ Egal t d b mot-visiblepw × ¬ Egal t d b mot-env_keep × (apres ≡ avant)))
+
+-- Un réglage `t[d..f]` d'une ligne `Defaults`.
+abbrev pub Reglage : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Reglage t n d f avant apres =
+  ((d ≡ f) × (apres ≡ avant))
+  ⊎ ((d < f) × (get_or t d 0 ≡ 33) × ReglageNie t n d f avant apres)
+  ⊎ ((d < f) × (get_or t d 0 ≢ 33) × ReglagePose t n d f avant apres)
+
+-- Une virgule hors guillemets sépare deux réglages.
+abbrev pub separe_reglage : List ℕ → ℕ → ℕ → Bool
+separe_reglage t i x = eqb (get_or t x 0) 44 && not (guillemets t i (x - i))
+
+-- Le réglage qui commence en `i`, jusqu'à la virgule suivante hors guillemets.
+abbrev pub PasReglage : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → ℕ → Type 0
+PasReglage t n i f avant apres r = (i < r) × (r ≤ f + 1) × (j : ℕ) × Tant (λ x. not (separe_reglage t i x)) i f j
+  × (a : ℕ) × Tant (λ x. blanc_s t x) i j a × (b : ℕ) × Recul (λ x. blanc_s t x) a j b
+  × Reglage t n a b avant apres × (r ≡ j + 1)
+
+-- Les réglages d'une ligne `Defaults`, en `k` pas au plus.
+abbrev pub Reglages : ℕ → List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Reglages zero t n i f avant apres = ⊥
+Reglages (suc k) t n i f avant apres =
+  ((f ≤ i) × (apres ≡ avant))
+  ⊎ ((i < f) × (mid : List Constat) × (r : ℕ) × PasReglage t n i f avant mid r × Reglages k t n r f mid apres)
+
+-- Une ligne `t[d..f]` : `Defaults` (après sa portée), un alias de commandes,
+-- un autre alias (rien), ou une règle.
+abbrev pub Ligne : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Ligne t n d f avant apres = (j : ℕ) × Tant (λ x. de_mot (get_or t x 0)) d f j
+  × ((Egal t d j mot-defaults × (k : ℕ) × Tant (λ x. not (blanc_s t x)) j f k × (q : ℕ) × Reglages q t n k f avant apres)
+    ⊎ (¬ Egal t d j mot-defaults × (Egal t d j mot-cmnd_alias ⊎ Egal t d j mot-cmd_alias)
+        × (q : ℕ) × AliasCommandes q t n j f avant apres)
+    ⊎ (¬ Egal t d j mot-defaults × ¬ (Egal t d j mot-cmnd_alias ⊎ Egal t d j mot-cmd_alias)
+        × (Egal t d j mot-user_alias ⊎ Egal t d j mot-runas_alias ⊎ Egal t d j mot-host_alias) × (apres ≡ avant))
+    ⊎ (¬ Egal t d j mot-defaults × ¬ (Egal t d j mot-cmnd_alias ⊎ Egal t d j mot-cmd_alias)
+        × ¬ (Egal t d j mot-user_alias ⊎ Egal t d j mot-runas_alias ⊎ Egal t d j mot-host_alias)
+        × RegleUtilisateur t n d f avant apres))
+
+-- Le mot `w` commence en `i` et tient avant `f`.
+abbrev pub CommencePar : List ℕ → ℕ → ℕ → List ℕ → Type 0
+CommencePar t i f w = (f ≤ length t) × (i + length w ≤ f) × Egal t i (i + length w) w
+
+-- Une ligne logique `t[i..f]` : GEN01 pour `#include` ou `@include` ; sinon
+-- la ligne sans commentaire ni blancs finaux, si elle n'est pas vide.
+abbrev pub Logique : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Logique t n i f avant apres =
+  ((CommencePar t i f mot-diese_include ⊎ CommencePar t i f mot-arobase_include)
+      × (r : ℕ) × Recul (λ x. blanc_s t x) i f r × (apres ≡ avant ++ [ constat Regle.InclusionNonSuivie n i r ]))
+  ⊎ (¬ (CommencePar t i f mot-diese_include ⊎ CommencePar t i f mot-arobase_include)
+      × (c : ℕ) × Tant (λ x. not (commentaire t i f x)) i f c × (u : ℕ) × Recul (λ x. blanc_s t x) i c u
+      × (((i < u) × Ligne t n i u avant apres) ⊎ ((u ≤ i) × (apres ≡ avant))))
+
+-- La ligne logique qui commence en `d` finit en `f`, sans ses blancs de tête.
+abbrev pub PasLigne : List ℕ → ℕ → ℕ → List Constat → List Constat → ℕ → Type 0
+PasLigne t n d avant apres f = (d ≤ f) × (f ≤ length t) × Tant (λ x. not (fin_logique t d x)) d (length t) f
+  × (i : ℕ) × Tant (λ x. blanc_s t x) d f i × Logique t n i f avant apres
+
+-- Le numéro de la ligne qui suit la ligne logique `t[d..f]` : un de plus par
+-- saut de ligne (continuations comprises), plafonné.
+abbrev pub numero_suivant : List ℕ → ℕ → ℕ → ℕ → ℕ
+numero_suivant t n d f = min (n + (1 + sauts t d (f - d))) max64
+
+-- Le fichier lu ligne logique par ligne logique à partir de `d`, de numéro `n`.
+abbrev pub LignesSudoers : ℕ → List ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+LignesSudoers zero t d n avant apres = ⊥
+LignesSudoers (suc k) t d n avant apres =
+  ((length t ≤ d) × (apres ≡ avant))
+  ⊎ ((d < length t) × (mid : List Constat) × (f : ℕ) × PasLigne t n d avant mid f
+      × LignesSudoers k t (f + 1) (numero_suivant t n d f) mid apres)
+
+-- Les constats de sudoers pour le texte `t`.
+abbrev pub Sudoers : List ℕ → List Constat → Type 0
+Sudoers t r = (k : ℕ) × LignesSudoers k t 0 1 [] r

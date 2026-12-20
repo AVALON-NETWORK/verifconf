@@ -3,26 +3,36 @@
 //! Outils sur des portions `texte[debut..fin]` d'une tranche d'octets. Chaque
 //! fonction exige une portion valide et rend une position de cette portion.
 
+ghost { from native.List use get_or };
+
 pub fn est_blanc(b: u8) -> bool
     ensures { result ≡ specs.blanc b }
 {
     b == b' ' || b == b'\t' || b == b'\r' || b == 0x0b || b == 0x0c
 }
 
-pub fn est_chiffre(b: u8) -> bool {
+pub fn est_chiffre(b: u8) -> bool
+    ensures { result ≡ specs.chiffre b }
+{
     b >= b'0' && b <= b'9'
 }
 
-pub fn est_majuscule(b: u8) -> bool {
+pub fn est_majuscule(b: u8) -> bool
+    ensures { result ≡ specs.majuscule b }
+{
     b >= b'A' && b <= b'Z'
 }
 
-pub fn est_minuscule(b: u8) -> bool {
+pub fn est_minuscule(b: u8) -> bool
+    ensures { result ≡ specs.lettre_minuscule b }
+{
     b >= b'a' && b <= b'z'
 }
 
 /// Lettre, chiffre ou `_`.
-pub fn est_mot(b: u8) -> bool {
+pub fn est_mot(b: u8) -> bool
+    ensures { result ≡ specs.de_mot b }
+{
     est_majuscule(b) || est_minuscule(b) || est_chiffre(b) || b == b'_'
 }
 
@@ -195,7 +205,7 @@ pub fn retirer_blancs_finaux(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Fin du mot (lettres, chiffres, `_`) qui commence à `debut`.
 pub fn fin_mot(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.Tant (λ k. specs.de_mot (get_or texte.now k 0)) debut fin result }
 {
     let mut i = debut;
     while i < fin && est_mot(texte[i]) {
@@ -254,6 +264,7 @@ pub fn nombre(texte: &[u8], debut: usize, limite: usize) -> u64
 /// une majuscule : le nom d'un alias de sudoers.
 pub fn majuscules(texte: &[u8], a: usize, b: usize) -> bool
     requires { a ≤ b × b ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.Alias texte.now a b }
 {
     if a == b || !est_majuscule(texte[a]) {
         return false;

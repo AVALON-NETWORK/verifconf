@@ -7,8 +7,10 @@
 //! `#include` ou `#includedir`. Les étiquettes (`NOPASSWD:`…) et l'utilisateur
 //! cible (`(root)`) valent pour les commandes suivantes de la même ligne.
 
-use crate::octets::{commence_par, egal, est_blanc, est_chiffre, est_mot, fin_mot, majuscules};
+use crate::octets::{chercher, commence_par, egal, est_blanc, est_chiffre, est_mot, fin_mot, majuscules};
 use crate::{Constat, Regle};
+
+ghost { from native.List use get_elem?, get_or };
 
 const ETIQUETTES: [&[u8]; 16] = [
     b"NOPASSWD",
@@ -62,7 +64,9 @@ const VARIABLES: [&[u8]; 14] = [
     b"PS4",
 ];
 
-fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usize, fin: usize) {
+fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usize, fin: usize)
+    ensures { constats.new ≡ constats.old ++ [ specs.constat regle ligne debut fin ] }
+{
     constats.push(Constat { regle, ligne, debut, fin });
 }
 
@@ -70,6 +74,7 @@ fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usiz
 /// barre oblique inverse) ou la barre oblique inverse qui le précède.
 fn blanc(texte: &[u8], i: usize) -> bool
     requires { i < length texte.now }
+    ensures { result ≡ specs.blanc_s texte.now i }
 {
     let b = texte[i];
     est_blanc(b) || b == b'\n' || (b == b'\\' && i + 1 < texte.len() && texte[i + 1] == b'\n')
@@ -77,7 +82,7 @@ fn blanc(texte: &[u8], i: usize) -> bool
 
 fn sauter(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.Tant (λ k. specs.blanc_s texte.now k) debut fin result }
 {
     let mut i = debut;
     while i < fin && blanc(texte, i) {
@@ -88,7 +93,7 @@ fn sauter(texte: &[u8], debut: usize, fin: usize) -> usize
 
 fn rogner(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.Recul (λ k. specs.blanc_s texte.now k) debut fin result }
 {
     let mut f = fin;
     while f > debut && blanc(texte, f - 1) {
@@ -100,7 +105,7 @@ fn rogner(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Jusqu'au prochain blanc.
 fn fin_jeton(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.Tant (λ k. not (specs.blanc_s texte.now k)) debut fin result }
 {
     let mut i = debut;
     while i < fin && !blanc(texte, i) {
@@ -112,7 +117,7 @@ fn fin_jeton(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Fin de la ligne logique qui commence à `debut`.
 fn fin_logique(texte: &[u8], debut: usize) -> usize
     requires { debut ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ length texte.now }
+    ensures { specs.Tant (λ k. not (specs.fin_logique texte.now debut k)) debut (length texte.now) result }
 {
     let mut i = debut;
     while i < texte.len() {
@@ -127,7 +132,7 @@ fn fin_logique(texte: &[u8], debut: usize) -> usize
 /// Sauts de ligne de `texte[debut..fin]`.
 fn sauts(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { result ≤ fin - debut }
+    ensures { (result ≡ specs.sauts texte.now debut (fin - debut)) × (result ≤ fin - debut) }
 {
     let mut n = 0;
     let mut i = debut;
@@ -143,7 +148,7 @@ fn sauts(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Début du commentaire de `texte[debut..fin]`, ou `fin`.
 fn debut_commentaire(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.Tant (λ k. not (specs.commentaire texte.now debut fin k)) debut fin result }
 {
     let mut guillemets = false;
     let mut i = debut;
@@ -159,30 +164,64 @@ fn debut_commentaire(texte: &[u8], debut: usize, fin: usize) -> usize
     fin
 }
 
-pub fn analyser(texte: &[u8]) -> Vec<Constat> {
+
+
+
+
+
+pub fn analyser(texte: &[u8]) -> Vec<Constat>
+    ensures { specs.Sudoers texte.now result }
+{
     let mut constats = Vec::new();
     let mut debut = 0;
     let mut numero = 1;
     while debut < texte.len() {
-        let fin = fin_logique(texte, debut);
-        let i = sauter(texte, debut, fin);
-        if commence_par(texte, i, fin, b"#include") || commence_par(texte, i, fin, b"@include") {
-            let r = rogner(texte, i, fin);
-            signaler(&mut constats, Regle::InclusionNonSuivie, numero, i, r);
-        } else {
-            let fin_utile = rogner(texte, i, debut_commentaire(texte, i, fin));
-            if i < fin_utile {
-                ligne(texte, numero, i, fin_utile, &mut constats);
-            }
-        }
-        numero = numero.saturating_add(1 + sauts(texte, debut, fin));
+        let fin = pas_ligne(texte, numero, debut, &mut constats);
+        numero = suivant(texte, numero, debut, fin);
         debut = fin + 1;
     }
     constats
 }
 
+/// La ligne logique qui commence en `debut` : rend sa fin.
+fn pas_ligne(texte: &[u8], numero: usize, debut: usize, constats: &mut Vec<Constat>) -> usize
+    requires { debut < length texte.now }
+    ensures { specs.PasLigne texte.now numero debut constats.old constats.new result }
+{
+    let fin = fin_logique(texte, debut);
+    let i = sauter(texte, debut, fin);
+    logique(texte, numero, i, fin, constats);
+    fin
+}
+
+/// Le numéro de la ligne qui suit la ligne logique `texte[debut..fin]`.
+fn suivant(texte: &[u8], numero: usize, debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { result ≡ specs.numero_suivant texte.now numero debut fin }
+{
+    numero.saturating_add(1 + sauts(texte, debut, fin))
+}
+
+/// Une ligne logique `texte[i..fin]`, blancs de tête retirés : une inclusion,
+/// ou une ligne sans son commentaire.
+fn logique(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Logique texte.now numero i fin constats.old constats.new }
+{
+    if commence_par(texte, i, fin, b"#include") || commence_par(texte, i, fin, b"@include") {
+        let r = rogner(texte, i, fin);
+        signaler(constats, Regle::InclusionNonSuivie, numero, i, r);
+    } else {
+        let fin_utile = rogner(texte, i, debut_commentaire(texte, i, fin));
+        if i < fin_utile {
+            ligne(texte, numero, i, fin_utile, constats);
+        }
+    }
+}
+
 fn ligne(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
     requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Ligne texte.now numero debut fin constats.old constats.new }
 {
     let j = fin_mot(texte, debut, fin);
     if egal(texte, debut, j, b"Defaults") {
@@ -200,78 +239,258 @@ fn ligne(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut V
     }
 }
 
+/// Fin du réglage qui commence en `i` : la première virgule hors guillemets.
+fn fin_reglage(texte: &[u8], i: usize, fin: usize) -> usize
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Tant (λ x. not (specs.separe_reglage texte.now i x)) i fin result }
+{
+    let mut j = i;
+    let mut guillemets = false;
+    while j < fin && (guillemets || texte[j] != b',') {
+        if texte[j] == b'"' {
+            guillemets = !guillemets;
+        }
+        j += 1;
+    }
+    j
+}
+
 /// Les éléments d'une ligne `Defaults`, séparés par des virgules hors guillemets.
 fn reglages(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
     requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { (k : ℕ) × specs.Reglages k texte.now numero debut fin constats.old constats.new }
 {
     let mut i = debut;
     while i < fin {
-        let mut j = i;
-        let mut guillemets = false;
-        while j < fin && (guillemets || texte[j] != b',') {
-            if texte[j] == b'"' {
-                guillemets = !guillemets;
-            }
-            j += 1;
-        }
-        let a = sauter(texte, i, j);
-        reglage(texte, numero, a, rogner(texte, a, j), constats);
-        i = j + 1;
+        i = pas_reglage(texte, numero, i, fin, constats);
     }
+}
+
+/// Le réglage qui commence en `i` : rend le début du suivant.
+fn pas_reglage(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>) -> usize
+    requires { i < fin × fin ≤ length texte.now }
+    ensures { specs.PasReglage texte.now numero i fin constats.old constats.new result }
+{
+    let j = fin_reglage(texte, i, fin);
+    let a = sauter(texte, i, j);
+    let b = rogner(texte, a, j);
+    reglage(texte, numero, a, b, constats);
+    j + 1
 }
 
 fn reglage(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
     requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Reglage texte.now numero debut fin constats.old constats.new }
 {
     if debut == fin {
         return;
     }
     if texte[debut] == b'!' {
-        let a = sauter(texte, debut + 1, fin);
-        let b = fin_mot(texte, a, fin);
-        if egal(texte, a, b, b"authenticate") {
-            signaler(constats, Regle::SansAuthentification, numero, debut, fin);
-        } else if egal(texte, a, b, b"env_reset") {
-            signaler(constats, Regle::EnvironnementGarde, numero, debut, fin);
-        }
-        return;
+        reglage_nie(texte, numero, debut, fin, constats);
+    } else {
+        reglage_pose(texte, numero, debut, fin, constats);
     }
+}
+
+/// `!authenticate` (SUD01) ou `!env_reset` (SUD02).
+fn reglage_nie(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut < fin × fin ≤ length texte.now }
+    ensures { specs.ReglageNie texte.now numero debut fin constats.old constats.new }
+{
+    let a = sauter(texte, debut + 1, fin);
+    let b = fin_mot(texte, a, fin);
+    if egal(texte, a, b, b"authenticate") {
+        signaler(constats, Regle::SansAuthentification, numero, debut, fin);
+    } else if egal(texte, a, b, b"env_reset") {
+        signaler(constats, Regle::EnvironnementGarde, numero, debut, fin);
+    }
+}
+
+/// `visiblepw` seul (SUD04), ou `env_keep` (SUD03).
+fn reglage_pose(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.ReglagePose texte.now numero debut fin constats.old constats.new }
+{
     let b = fin_mot(texte, debut, fin);
-    if egal(texte, debut, b, b"visiblepw") && sauter(texte, b, fin) == fin {
-        signaler(constats, Regle::MotDePasseVisible, numero, debut, fin);
+    if egal(texte, debut, b, b"visiblepw") {
+        if sauter(texte, b, fin) == fin {
+            signaler(constats, Regle::MotDePasseVisible, numero, debut, fin);
+        }
     } else if egal(texte, debut, b, b"env_keep") {
-        let mut v = sauter(texte, b, fin);
-        if v < fin && texte[v] == b'+' {
-            v += 1;
+        env_keep(texte, numero, b, fin, constats);
+    }
+}
+
+/// La liste d'`env_keep = …` ou `env_keep += …`, après le nom (`texte[b..fin]`).
+fn env_keep(texte: &[u8], numero: usize, b: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { b ≤ fin × fin ≤ length texte.now }
+    ensures { specs.EnvKeep texte.now numero b fin constats.old constats.new }
+{
+    let v = sauter(texte, b, fin);
+    let w = apres_plus(texte, v, fin);
+    if est_egal(texte, w, fin) {
+        variables(texte, numero, w + 1, fin, constats);
+    }
+}
+
+/// Après un `+` éventuel en `v`.
+fn apres_plus(texte: &[u8], v: usize, fin: usize) -> usize
+    requires { v ≤ fin × fin ≤ length texte.now }
+    ensures {
+        ((v < fin) × (get_or texte.now v 0 ≡ 43) × (result ≡ v + 1))
+            ⊎ (¬ ((v < fin) × (get_or texte.now v 0 ≡ 43)) × (result ≡ v))
+    }
+{
+    if v < fin && texte[v] == b'+' { v + 1 } else { v }
+}
+
+/// Un `=` en `w`.
+fn est_egal(texte: &[u8], w: usize, fin: usize) -> bool
+    requires { fin ≤ length texte.now }
+    ensures { (result ≡ true) ↔ ((w < fin) × (get_or texte.now w 0 ≡ 61)) }
+{
+    w < fin && texte[w] == b'='
+}
+
+/// SUD03 sur un nom `texte[i..j]` de la liste `env_keep`.
+fn variable(texte: &[u8], numero: usize, i: usize, j: usize, constats: &mut Vec<Constat>)
+    ensures {
+        specs.Si (specs.Dangereuse texte.now i j) (specs.constat types.Regle.VariableDangereuse numero i j)
+            constats.old constats.new
+    }
+{
+    let mut k = 0;
+    while k < VARIABLES.len() {
+        if egal(texte, i, j, VARIABLES[k]) {
+            signaler(constats, Regle::VariableDangereuse, numero, i, j);
+            return;
         }
-        if v < fin && texte[v] == b'=' {
-            variables(texte, numero, v + 1, fin, constats);
-        }
+        k += 1;
     }
 }
 
 /// Les variables dangereuses d'une liste `env_keep`, chacune entière.
 fn variables(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
     requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { (k : ℕ) × specs.Variables k texte.now numero debut fin constats.old constats.new }
 {
     let mut i = debut;
     while i < fin {
-        if est_mot(texte[i]) {
-            // `texte[i]` est déjà un caractère de mot : la recherche repart après.
-            let j = fin_mot(texte, i + 1, fin);
-            let mut k = 0;
-            while k < VARIABLES.len() {
-                if egal(texte, i, j, VARIABLES[k]) {
-                    signaler(constats, Regle::VariableDangereuse, numero, i, j);
-                    k = VARIABLES.len();
-                } else {
-                    k += 1;
-                }
-            }
-            i = j;
-        } else {
-            i += 1;
-        }
+        i = pas_variable(texte, numero, i, fin, constats);
+    }
+}
+
+/// Le nom qui commence en `i`, ou l'octet `i` s'il n'en commence pas un :
+/// rend la position qui suit.
+fn pas_variable(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>) -> usize
+    requires { i < fin × fin ≤ length texte.now }
+    ensures { specs.PasVariable texte.now numero i fin constats.old constats.new result }
+{
+    if est_mot(texte[i]) {
+        // `texte[i]` est déjà un caractère de mot : la recherche repart après.
+        let j = fin_mot(texte, i + 1, fin);
+        variable(texte, numero, i, j, constats);
+        j
+    } else {
+        i + 1
+    }
+}
+
+/// Un état neuf, pour une règle qui vaut ou non pour tous les utilisateurs.
+fn etat_neuf(tous: bool) -> Etat
+    ensures { result ≡ specs.etat_neuf tous }
+{
+    Etat { tous, sans_mot_de_passe: false, setenv: false, setenv_signale: false }
+}
+
+/// Une définition `NOM = cmd, cmd` d'alias de commandes, dans `texte[i..j]`.
+fn definition(texte: &[u8], numero: usize, i: usize, j: usize, constats: &mut Vec<Constat>)
+    requires { i ≤ j × j ≤ length texte.now }
+    ensures { specs.Definition texte.now numero i j constats.old constats.new }
+{
+    let e = chercher(texte, i, j, b'=');
+    if e < j {
+        let mut etat = etat_neuf(false);
+        commandes(texte, numero, e + 1, j, &mut etat, constats);
+    }
+}
+
+/// `Cmnd_Alias NOM = cmd, cmd : NOM2 = cmd` : chaque commande est contrôlée
+/// comme dans une règle, sans étiquette.
+fn alias_de_commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { (k : ℕ) × specs.AliasCommandes k texte.now numero debut fin constats.old constats.new }
+{
+    let mut i = debut;
+    while i < fin {
+        i = pas_alias(texte, numero, i, fin, constats);
+    }
+}
+
+/// La définition qui commence en `i` : rend le début de la suivante.
+fn pas_alias(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>) -> usize
+    requires { i < fin × fin ≤ length texte.now }
+    ensures { specs.PasAlias texte.now numero i fin constats.old constats.new result }
+{
+    let j = chercher(texte, i, fin, b':');
+    definition(texte, numero, i, j, constats);
+    j + 1
+}
+
+/// La règle vaut pour tous : le premier mot est `ALL`, seul.
+fn pour_tous(texte: &[u8], debut: usize, u: usize, fin: usize) -> bool
+    requires { debut ≤ u × u ≤ fin × fin ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.PourTous texte.now debut u fin }
+{
+    egal(texte, debut, u, b"ALL") && (u == fin || blanc(texte, u))
+}
+
+/// `utilisateurs hôtes = (cible) ÉTIQUETTES: commande, …`.
+fn regle_utilisateur(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.RegleUtilisateur texte.now numero debut fin constats.old constats.new }
+{
+    let e = chercher(texte, debut, fin, b'=');
+    if e == fin {
+        return;
+    }
+    let u = fin_mot(texte, debut, fin);
+    let mut etat = etat_neuf(pour_tous(texte, debut, u, fin));
+    commandes(texte, numero, e + 1, fin, &mut etat, constats);
+}
+
+/// Les commandes séparées par des virgules ; un `:` qui ne suit pas une
+/// étiquette ouvre une autre liste d'hôtes (`hôte = commandes`).
+fn commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { (k : ℕ) × specs.Commandes k texte.now numero debut fin etat.old constats.old etat.new constats.new }
+{
+    let mut i = debut;
+    while i < fin {
+        i = pas_commande(texte, numero, i, fin, etat, constats);
+    }
+}
+
+/// La commande qui commence en `i` : rend le début de la suivante.
+fn pas_commande(texte: &[u8], numero: usize, i: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>) -> usize
+    requires { i < fin × fin ≤ length texte.now }
+    ensures { specs.PasCommande texte.now numero i fin etat.old constats.old etat.new constats.new result }
+{
+    let j = fin_commande(texte, i, fin);
+    commande(texte, numero, i, j, etat, constats);
+    reprise(texte, j, fin)
+}
+
+/// Après la commande qui finit en `j` : la suivante, ou après le `=` d'une
+/// autre liste d'hôtes (`:`).
+fn reprise(texte: &[u8], j: usize, fin: usize) -> usize
+    requires { j ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Reprise texte.now j fin result }
+{
+    if j < fin && texte[j] == b':' {
+        chercher(texte, j + 1, fin, b'=') + 1
+    } else {
+        j + 1
     }
 }
 
@@ -284,73 +503,14 @@ struct Etat {
     setenv_signale: bool,
 }
 
-/// `Cmnd_Alias NOM = cmd, cmd : NOM2 = cmd` : chaque commande est contrôlée
-/// comme dans une règle, sans étiquette.
-fn alias_de_commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
-    requires { debut ≤ fin × fin ≤ length texte.now }
-{
-    let mut i = debut;
-    while i < fin {
-        let mut j = i;
-        while j < fin && texte[j] != b':' {
-            j += 1;
-        }
-        let mut e = i;
-        while e < j && texte[e] != b'=' {
-            e += 1;
-        }
-        if e < j {
-            let mut etat = Etat { tous: false, sans_mot_de_passe: false, setenv: false, setenv_signale: false };
-            commandes(texte, numero, e + 1, j, &mut etat, constats);
-        }
-        i = j + 1;
-    }
-}
 
-/// `utilisateurs hôtes = (cible) ÉTIQUETTES: commande, …`.
-fn regle_utilisateur(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
-    requires { debut ≤ fin × fin ≤ length texte.now }
-{
-    let mut e = debut;
-    while e < fin && texte[e] != b'=' {
-        e += 1;
-    }
-    if e == fin {
-        return;
-    }
-    let u = fin_mot(texte, debut, fin);
-    let tous = egal(texte, debut, u, b"ALL") && (u == fin || blanc(texte, u));
-    let mut etat = Etat { tous, sans_mot_de_passe: false, setenv: false, setenv_signale: false };
-    commandes(texte, numero, e + 1, fin, &mut etat, constats);
-}
 
-/// Les commandes séparées par des virgules ; un `:` qui ne suit pas une
-/// étiquette ouvre une autre liste d'hôtes (`hôte = commandes`).
-fn commandes(texte: &[u8], numero: usize, debut: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
-    requires { debut ≤ fin × fin ≤ length texte.now }
-{
-    let mut i = debut;
-    while i < fin {
-        let j = fin_commande(texte, i, fin);
-        commande(texte, numero, i, j, etat, constats);
-        if j < fin && texte[j] == b':' {
-            // Autre liste d'hôtes : on reprend après son `=`.
-            let mut k = j + 1;
-            while k < fin && texte[k] != b'=' {
-                k += 1;
-            }
-            i = k + 1;
-        } else {
-            i = j + 1;
-        }
-    }
-}
 
 /// Fin de la commande qui commence à `debut` : la virgule ou le `:` qui la
 /// termine hors parenthèses, ou `fin`.
 fn fin_commande(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.FinCommande texte.now debut fin result }
 {
     let mut j = debut;
     let mut parentheses: usize = 0;
@@ -373,6 +533,7 @@ fn fin_commande(texte: &[u8], debut: usize, fin: usize) -> usize
 /// Le mot qui finit juste avant `j` est une étiquette connue.
 fn apres_etiquette(texte: &[u8], debut: usize, j: usize) -> bool
     requires { debut ≤ j × j ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.ApresEtiquette texte.now debut j }
 {
     let mut a = j;
     while a > debut && est_mot(texte[a - 1]) {
@@ -381,7 +542,9 @@ fn apres_etiquette(texte: &[u8], debut: usize, j: usize) -> bool
     etiquette(texte, a, j)
 }
 
-fn etiquette(texte: &[u8], a: usize, b: usize) -> bool {
+fn etiquette(texte: &[u8], a: usize, b: usize) -> bool
+    ensures { (result ≡ true) ↔ specs.Etiquette texte.now a b }
+{
     let mut k = 0;
     while k < ETIQUETTES.len() {
         if egal(texte, a, b, ETIQUETTES[k]) {
@@ -392,76 +555,114 @@ fn etiquette(texte: &[u8], a: usize, b: usize) -> bool {
     false
 }
 
-fn commande(texte: &[u8], numero: usize, debut: usize, fin_brute: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
-    requires { debut ≤ fin_brute × fin_brute ≤ length texte.now }
+/// Après l'utilisateur cible `(…)` éventuel et les blancs qui le suivent.
+fn apres_cible(texte: &[u8], i: usize, fin: usize) -> usize
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.ApresCible texte.now i fin result }
 {
-    let fin = rogner(texte, debut, fin_brute);
-    let mut i = sauter(texte, debut, fin);
-    // Utilisateur cible.
     if i < fin && texte[i] == b'(' {
-        while i < fin && texte[i] != b')' {
-            i += 1;
+        let mut k = i;
+        while k < fin && texte[k] != b')' {
+            k += 1;
         }
-        if i < fin {
-            i += 1;
-        }
-        i = sauter(texte, i, fin);
+        let k2 = if k < fin { k + 1 } else { k };
+        sauter(texte, k2, fin)
+    } else {
+        i
     }
-    // Étiquettes (`NOPASSWD:`) et options (`CWD=*`, `TIMEOUT=10`).
+}
+
+/// L'étiquette `texte[i..j]` change l'état.
+fn marquer(texte: &[u8], i: usize, j: usize, etat: &mut Etat)
+    ensures { specs.Marque texte.now i j etat.old etat.new }
+{
+    if egal(texte, i, j, b"NOPASSWD") {
+        etat.sans_mot_de_passe = true;
+    } else if egal(texte, i, j, b"PASSWD") {
+        etat.sans_mot_de_passe = false;
+    } else if egal(texte, i, j, b"SETENV") {
+        etat.setenv = true;
+    } else if egal(texte, i, j, b"NOSETENV") {
+        etat.setenv = false;
+    }
+}
+
+/// Une étiquette `MOT:` en `texte[i..j]`.
+fn est_etiquette(texte: &[u8], i: usize, j: usize, fin: usize) -> bool
+    requires { fin ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.EstEtiquette texte.now i j fin }
+{
+    j > i && j < fin && texte[j] == b':' && etiquette(texte, i, j)
+}
+
+/// Une option `NOM=valeur` en `texte[i..j]`.
+fn est_option(texte: &[u8], i: usize, j: usize, fin: usize) -> bool
+    requires { j ≤ fin × fin ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.EstOption texte.now i j fin }
+{
+    j > i && j < fin && texte[j] == b'=' && majuscules(texte, i, j)
+}
+
+/// Les étiquettes (`NOPASSWD:`) et les options (`CWD=*`, `TIMEOUT=10`) qui
+/// précèdent la commande : rend le début de la commande.
+fn options(texte: &[u8], debut: usize, fin: usize, etat: &mut Etat) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { (debut ≤ result) × (result ≤ fin) × (k : ℕ) × specs.Options k texte.now debut fin etat.old result etat.new }
+{
+    let mut i = debut;
     'options: while i < fin {
         let j = fin_mot(texte, i, fin);
-        if j > i && j < fin && texte[j] == b':' && etiquette(texte, i, j) {
-            if egal(texte, i, j, b"NOPASSWD") {
-                etat.sans_mot_de_passe = true;
-            } else if egal(texte, i, j, b"PASSWD") {
-                etat.sans_mot_de_passe = false;
-            } else if egal(texte, i, j, b"SETENV") {
-                etat.setenv = true;
-            } else if egal(texte, i, j, b"NOSETENV") {
-                etat.setenv = false;
-            }
+        if est_etiquette(texte, i, j, fin) {
+            marquer(texte, i, j, etat);
             i = sauter(texte, j + 1, fin);
-        } else if j > i && j < fin && texte[j] == b'=' && majuscules(texte, i, j) {
+        } else if est_option(texte, i, j, fin) {
             i = sauter(texte, fin_jeton(texte, j, fin), fin);
         } else {
             break 'options;
         }
     }
-    if i == fin {
-        return;
-    }
-    if texte[i] == b'!' {
-        signaler(constats, Regle::Negation, numero, i, fin);
-        return;
-    }
-    let c = fin_jeton(texte, i, fin);
+    i
+}
+
+/// SUD11 une fois par ligne : la première commande sous `SETENV`.
+fn setenv_une_fois(numero: usize, i: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    ensures { specs.SetenvUneFois numero i fin etat.old constats.old etat.new constats.new }
+{
     if etat.setenv && !etat.setenv_signale {
         etat.setenv_signale = true;
         signaler(constats, Regle::SetenvAutorise, numero, i, fin);
     }
-    if egal(texte, i, c, b"ALL") {
-        if etat.tous {
-            signaler(constats, Regle::ToutPourTous, numero, i, c);
-        }
-        if etat.sans_mot_de_passe {
-            signaler(constats, Regle::ToutSansMotDePasse, numero, i, c);
-        }
-        return;
+}
+
+/// SUD05 et SUD06 sur une commande `ALL` (`texte[i..c]`).
+fn regles_tout(numero: usize, i: usize, c: usize, etat: &Etat, constats: &mut Vec<Constat>)
+    ensures { specs.ReglesTout numero i c etat.now constats.old constats.new }
+{
+    if etat.tous {
+        signaler(constats, Regle::ToutPourTous, numero, i, c);
     }
-    if majuscules(texte, i, c) || egal(texte, i, c, b"sudoedit") {
-        // Alias de commandes (contrôlé à sa définition) ou sudoedit.
-        return;
+    if etat.sans_mot_de_passe {
+        signaler(constats, Regle::ToutSansMotDePasse, numero, i, c);
     }
-    if texte[i] != b'/' {
-        signaler(constats, Regle::CheminRelatif, numero, i, c);
-    }
+}
+
+/// Début du nom de la commande `texte[i..c]` : après son dernier `/`.
+fn nom(texte: &[u8], i: usize, c: usize) -> usize
+    requires { i ≤ c × c ≤ length texte.now }
+    ensures { specs.Recul (λ k. not (eqb (get_or texte.now k 0) 47)) i c result }
+{
     let mut base = c;
     while base > i && texte[base - 1] != b'/' {
         base -= 1;
     }
-    if echappement(texte, base, c) {
-        signaler(constats, Regle::EchappementShell, numero, i, c);
-    }
+    base
+}
+
+/// SUD08 : un joker dans `texte[i..fin]`.
+fn joker(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Si (specs.Joker texte.now i fin) (specs.constat types.Regle.Joker numero i fin) constats.old constats.new }
+{
     let mut k = i;
     while k < fin {
         if texte[k] == b'*' || texte[k] == b'?' || texte[k] == b'[' {
@@ -472,8 +673,61 @@ fn commande(texte: &[u8], numero: usize, debut: usize, fin_brute: usize, etat: &
     }
 }
 
+/// SUD09, SUD07 et SUD08 sur une commande `texte[i..c]` suivie de ses
+/// arguments jusqu'à `fin`.
+fn regles_chemin(texte: &[u8], numero: usize, i: usize, c: usize, fin: usize, constats: &mut Vec<Constat>)
+    requires { i < fin × i ≤ c × c ≤ fin × fin ≤ length texte.now }
+    ensures { specs.ReglesChemin texte.now numero i c fin constats.old constats.new }
+{
+    if texte[i] != b'/' {
+        signaler(constats, Regle::CheminRelatif, numero, i, c);
+    }
+    let base = nom(texte, i, c);
+    if echappement(texte, base, c) {
+        signaler(constats, Regle::EchappementShell, numero, i, c);
+    }
+    joker(texte, numero, i, fin, constats);
+}
+
+/// Les règles d'une commande qui commence en `i`, après ses étiquettes.
+fn verifier(texte: &[u8], numero: usize, i: usize, fin: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Verifier texte.now numero i fin etat.old constats.old etat.new constats.new }
+{
+    if i == fin {
+        return;
+    }
+    if texte[i] == b'!' {
+        signaler(constats, Regle::Negation, numero, i, fin);
+        return;
+    }
+    let c = fin_jeton(texte, i, fin);
+    setenv_une_fois(numero, i, fin, etat, constats);
+    if egal(texte, i, c, b"ALL") {
+        regles_tout(numero, i, c, etat, constats);
+        return;
+    }
+    if majuscules(texte, i, c) || egal(texte, i, c, b"sudoedit") {
+        // Alias de commandes (contrôlé à sa définition) ou sudoedit.
+        return;
+    }
+    regles_chemin(texte, numero, i, c, fin, constats);
+}
+
+fn commande(texte: &[u8], numero: usize, debut: usize, fin_brute: usize, etat: &mut Etat, constats: &mut Vec<Constat>)
+    requires { debut ≤ fin_brute × fin_brute ≤ length texte.now }
+    ensures { specs.Commande texte.now numero debut fin_brute etat.old constats.old etat.new constats.new }
+{
+    let fin = rogner(texte, debut, fin_brute);
+    let i = sauter(texte, debut, fin);
+    let i = apres_cible(texte, i, fin);
+    let i = options(texte, i, fin, etat);
+    verifier(texte, numero, i, fin, etat, constats);
+}
+
 fn echappement(texte: &[u8], a: usize, b: usize) -> bool
     requires { a ≤ b × b ≤ length texte.now }
+    ensures { (result ≡ true) ↔ specs.Echappement texte.now a b }
 {
     let mut k = 0;
     while k < ECHAPPEMENTS.len() {

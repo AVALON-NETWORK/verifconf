@@ -109,6 +109,7 @@ Les fonctions de lecture ont en plus une spécification fonctionnelle
 | `sshd::controler` | pour chaque option, le constat exact de chaque règle d'une ligne (SSH01, SSH02, SSH04, SSH06 à SSH15, GEN01) : règle, ligne et portion, ajouté si et seulement si la valeur le demande (`yes`, `no`, `quiet`, `clientspecified`, un `1` dans `Protocol`, plus de 6 essais) ; rien pour les autres options |
 | `sshd::algorithmes` | SSH11 : un constat par algorithme de la liste (séparée par virgules ou blancs, préfixe `+` ou `^`) qui contient un fragment faible de la liste écrite dans la spécification, aucun pour un retrait (`-`) |
 | `sshd::analyser` | **le résultat entier** : la liste des constats est exactement celle du modèle `Sshd` de la spécification (prouvé n'en admettre qu'une, `proofs/Unicite.antt`), qui lit le fichier ligne par ligne, ouvre un bloc à `Match`, retient la première occurrence de chaque option, signale les répétitions (SSH16, sauf `Include`) et applique pour finir les règles globales (SSH03, SSH05) |
+| `sudoers::analyser` | **le résultat entier** : la liste des constats est exactement celle du modèle `Sudoers` (prouvé n'en admettre qu'une), qui lit les lignes logiques (continuations comprises, numéro de ligne exact), retire commentaires et blancs, signale les inclusions (GEN01) et décrit chaque règle : `Defaults` (SUD01 à SUD04, virgules hors guillemets, `env_keep`), alias de commandes, règles utilisateur avec utilisateur cible, étiquettes, options et listes d'hôtes (SUD05 à SUD11) |
 
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
 construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
@@ -116,18 +117,17 @@ construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fa
 comparaison qui saute le premier octet, une conversion de casse décalée, une
 ligne coupée sur `\r`, une option déjà vue qu'on écrase, une règle qui teste le
 mauvais mot ou rend la mauvaise portion, un fragment faible oublié, un
-séparateur ignoré.
+séparateur ignoré, une étiquette `NOPASSWD` sans effet, une liste d'hôtes mal
+reprise après `:`, un numéro de ligne qui oublie une continuation.
 
 Ce que la preuve ne dit pas :
 
-- que le modèle `Sshd` dit ce que vous attendez : il faut le lire, il est
-  écrit pour cela (`analyse/specs/Lib.antt`) ;
-- rien encore sur la justesse de l'analyse de sudoers, au-delà de la sûreté.
-  Cela relève des tests
-  (`analyse/src/tests.rt`) et de la comparaison avec une seconde
-  implémentation, écrite en Rust ordinaire (`reference/`) : le script
-  `scripts/differentiel.py` les confronte sur des fichiers aléatoires, et
-  elles doivent rendre exactement la même sortie ;
+- que les modèles sont fidèles au vrai sshd et au vrai sudo : ils sont écrits
+  pour être lus, une règle après l'autre (`analyse/specs/Lib.antt`), et les
+  tests (`analyse/src/tests.rt`) en vérifient des cas connus. Une seconde
+  implémentation, écrite en Rust ordinaire (`reference/`), est confrontée à
+  l'analyse sur des fichiers aléatoires par `scripts/differentiel.py` : elles
+  doivent rendre exactement la même sortie ;
 - rien sur `cli/` : la lecture des fichiers, le suivi des inclusions,
   l'affichage et la sortie JSON sont en dialecte Rust, non prouvés, et
   volontairement minces. Le test différentiel les compare quand même à la
@@ -217,13 +217,17 @@ already seen keeps its first value. For sshd_config, the whole result is
 proved: `analyser` returns exactly the findings of the `Sshd` model in the
 specification (proved to admit a single result), which splits lines like sshd, opens a block at `Match`, keeps
 each option's first occurrence, reports repeats (SSH16) and applies every
-single-line rule and the whole-file rules (SSH03, SSH05). Loop invariants and measures are in
+single-line rule and the whole-file rules (SSH03, SSH05). For sudoers,
+`analyser` returns exactly the findings of the `Sudoers` model (also proved to
+admit a single result): logical lines
+with continuations, comments, inclusions, `Defaults`, command aliases and
+user rules with run-as users, tags, options and host lists. Loop invariants and measures are in
 `analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.
 
-**What is not.** That the `Sshd` model says what you expect (read it), and
-the correctness of the sudoers analysis beyond safety: unit tests and a
-differential test against an independent plain-Rust
-implementation (`reference/`, `scripts/differentiel.py`) cover that. The
+**What is not.** That the models are faithful to the real sshd and sudo (they
+are written to be read, rule by rule): unit tests check known cases, and a
+differential test compares the analysis with an independent plain-Rust
+implementation (`reference/`, `scripts/differentiel.py`). The
 `cli/` layer (file reading, includes, text and JSON output) is plain Rust and
 not proved.
 
