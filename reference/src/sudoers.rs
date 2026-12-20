@@ -296,29 +296,31 @@ fn reglage(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut
     }
 }
 
-/// Les variables dangereuses d'une liste `env_keep`, chacune entière.
+/// Les variables dangereuses d'une liste `env_keep`, chacune entière ; un nom
+/// suivi de `*` (ou `*` seul) garde toutes les variables qui commencent ainsi.
 fn variables(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>) {
     let mut i = debut;
     while i < fin {
-        if est_mot(texte[i]) {
-            let j = fin_mot(texte, i, fin);
-            let mut k = 0;
-            while k < VARIABLES.len() {
-                if egal(texte, i, j, VARIABLES[k]) {
-                    constats.push(Constat {
-                        regle: Regle::VariableDangereuse,
-                        ligne: numero,
-                        debut: i,
-                        fin: j,
-                    });
-                    break;
-                }
-                k += 1;
-            }
-            i = j;
-        } else {
+        let j = if est_mot(texte[i]) { fin_mot(texte, i, fin) } else { i };
+        let joker = j < fin && texte[j] == b'*';
+        if j == i && !joker {
             i += 1;
+            continue;
         }
+        let nom = &texte[i..j];
+        let dangereuse = VARIABLES
+            .iter()
+            .any(|v| if joker { v.starts_with(nom) } else { *v == nom });
+        let fin_nom = if joker { j + 1 } else { j };
+        if dangereuse {
+            constats.push(Constat {
+                regle: Regle::VariableDangereuse,
+                ligne: numero,
+                debut: i,
+                fin: fin_nom,
+            });
+        }
+        i = fin_nom;
     }
 }
 
@@ -380,6 +382,11 @@ fn commandes(texte: &[u8], numero: usize, mut i: usize, fin: usize, etat: &mut E
     while i < fin {
         let (j, suite) = fin_commande(texte, i, fin);
         commande(texte, numero, i, j, etat, constats);
+        if j < fin && texte[j] == b':' {
+            // Une autre liste d'hôtes repart sans étiquette.
+            etat.sans_mot_de_passe = false;
+            etat.setenv = false;
+        }
         i = suite;
     }
 }

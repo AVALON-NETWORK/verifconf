@@ -74,3 +74,27 @@ jobs:
         run: |
           chmod +x bin/*
           python3 scripts/differentiel.py bin/verifconf-reference bin/verifconf 20000 "$GRAINE"
+
+  fidelite:
+    name: Fidélité au vrai sshd et au vrai sudo
+    needs: [preuves]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verifconf
+          path: bin
+      - name: 2000 fichiers pour chacun
+        env:
+          GRAINE: ${{ github.run_number }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q openssh-server sudo
+          /usr/sbin/sshd -V 2>&1 | head -1 || true
+          sudo -V | head -1
+          chmod +x bin/verifconf
+          python3 scripts/fidelite_sshd.py bin/verifconf 2000 "$GRAINE"
+          python3 scripts/fidelite_sudoers.py bin/verifconf 2000 "$GRAINE"

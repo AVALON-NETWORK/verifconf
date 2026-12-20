@@ -5,6 +5,19 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 
 ## [Non publié]
 
+### Corrigé
+- SSH14 signale aussi `LogLevel SILENT`.
+- SSH11 lit une liste d'algorithmes entre guillemets comme sshd :
+  `Ciphers "-3des-cbc"` est un retrait, et n'est plus signalé.
+- SUD03 signale un motif d'`env_keep` qui garde une variable dangereuse
+  (`LD_*`, `*`).
+- SUD05 et SUD11 : après `:`, une autre liste d'hôtes repart sans étiquette,
+  comme dans sudo.
+
+### Ajouté
+- Confrontation des modèles au vrai sshd (`sshd -T`) et au vrai sudo
+  (`cvtsudoers`) sur des fichiers aléatoires, à chaque commit.
+
 ## [0.3.0] - 2026-12-20
 
 ### Modifié

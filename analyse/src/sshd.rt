@@ -249,6 +249,18 @@ fn regle_passerelle(texte: &[u8], numero: usize, a: usize, b: usize, constats: &
     }
 }
 
+/// SSH14 : `LogLevel QUIET` ou `SILENT`.
+fn regle_journal(texte: &[u8], numero: usize, a: usize, b: usize, constats: &mut Vec<Constat>)
+    ensures {
+        specs.Si ((specs.EgalSansCasse texte.now a b specs.quiet) ⊎ (specs.EgalSansCasse texte.now a b specs.silent))
+            (specs.constat types.Regle.JournalMuet numero a b) constats.old constats.new
+    }
+{
+    if egal_sans_casse(texte, a, b, b"quiet") || egal_sans_casse(texte, a, b, b"silent") {
+        signaler(constats, Regle::JournalMuet, numero, a, b);
+    }
+}
+
 /// SSH10 : la valeur entière contient `1`.
 fn regle_protocole(texte: &[u8], numero: usize, v: usize, fv: usize, constats: &mut Vec<Constat>)
     ensures {
@@ -281,14 +293,14 @@ fn controler(texte: &[u8], numero: usize, cle: Cle, v: usize, fv: usize, a: usiz
             }
         }
         Cle::X11Forwarding => si_vaut(texte, numero, a, b, b"yes", Regle::X11Autorise, constats),
-        Cle::LogLevel => si_vaut(texte, numero, a, b, b"quiet", Regle::JournalMuet, constats),
+        Cle::LogLevel => regle_journal(texte, numero, a, b, constats),
         Cle::GatewayPorts => regle_passerelle(texte, numero, a, b, constats),
         Cle::Include => signaler(constats, Regle::InclusionNonSuivie, numero, v, fv),
-        Cle::Ciphers => algorithmes(texte, numero, v, fv, constats),
-        Cle::Macs => algorithmes(texte, numero, v, fv, constats),
-        Cle::KexAlgorithms => algorithmes(texte, numero, v, fv, constats),
-        Cle::HostKeyAlgorithms => algorithmes(texte, numero, v, fv, constats),
-        Cle::PubkeyAcceptedAlgorithms => algorithmes(texte, numero, v, fv, constats),
+        Cle::Ciphers => algorithmes(texte, numero, a, b, constats),
+        Cle::Macs => algorithmes(texte, numero, a, b, constats),
+        Cle::KexAlgorithms => algorithmes(texte, numero, a, b, constats),
+        Cle::HostKeyAlgorithms => algorithmes(texte, numero, a, b, constats),
+        Cle::PubkeyAcceptedAlgorithms => algorithmes(texte, numero, a, b, constats),
         Cle::KbdInteractiveAuthentication => {}
         Cle::UsePam => {}
         Cle::Match => {}

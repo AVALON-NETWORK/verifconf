@@ -174,7 +174,9 @@ fn controler(texte: &[u8], numero: usize, l: &Ligne, constats: &mut Vec<Constat>
         Option_::Protocol if contient(texte, l.valeur.0, l.valeur.1, b"1") => signaler(Regle::ProtocoleUn, l.valeur),
         Option_::MaxAuthTries if nombre(texte, arg) > 6 => signaler(Regle::EssaisNombreux, arg),
         Option_::X11Forwarding if vaut(texte, arg, b"yes") => signaler(Regle::X11Autorise, arg),
-        Option_::LogLevel if vaut(texte, arg, b"quiet") => signaler(Regle::JournalMuet, arg),
+        Option_::LogLevel if vaut(texte, arg, b"quiet") || vaut(texte, arg, b"silent") => {
+            signaler(Regle::JournalMuet, arg)
+        }
         Option_::GatewayPorts if vaut(texte, arg, b"yes") || vaut(texte, arg, b"clientspecified") => {
             signaler(Regle::PortsPasserelle, arg)
         }
@@ -183,7 +185,7 @@ fn controler(texte: &[u8], numero: usize, l: &Ligne, constats: &mut Vec<Constat>
         | Option_::Macs
         | Option_::KexAlgorithms
         | Option_::HostKeyAlgorithms
-        | Option_::PubkeyAcceptedAlgorithms => algorithmes(texte, numero, l.valeur, constats),
+        | Option_::PubkeyAcceptedAlgorithms => algorithmes(texte, numero, arg, constats),
         _ => {}
     }
 }

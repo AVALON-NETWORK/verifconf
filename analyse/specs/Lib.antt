@@ -104,6 +104,9 @@ yes = 121 ∷ 101 ∷ 115 ∷ []
 abbrev pub no : List ℕ
 no = 110 ∷ 111 ∷ []
 
+abbrev pub silent : List ℕ
+silent = 115 ∷ 105 ∷ 108 ∷ 101 ∷ 110 ∷ 116 ∷ []
+
 abbrev pub quiet : List ℕ
 quiet = 113 ∷ 117 ∷ 105 ∷ 101 ∷ 116 ∷ []
 
@@ -334,16 +337,16 @@ Controle t n cle v fv a b avant apres =
         (constat Regle.ProtocoleUn n v fv) avant apres)
     × ((cle ≡ sshd-Cle.X11Forwarding) → Si (EgalSansCasse t a b yes)
         (constat Regle.X11Autorise n a b) avant apres)
-    × ((cle ≡ sshd-Cle.LogLevel) → Si (EgalSansCasse t a b quiet)
+    × ((cle ≡ sshd-Cle.LogLevel) → Si ((EgalSansCasse t a b quiet) ⊎ (EgalSansCasse t a b silent))
         (constat Regle.JournalMuet n a b) avant apres)
     × ((cle ≡ sshd-Cle.GatewayPorts) → Si
         ((EgalSansCasse t a b yes) ⊎ (EgalSansCasse t a b clientspecified))
         (constat Regle.PortsPasserelle n a b) avant apres)
-    × ((cle ≡ sshd-Cle.Ciphers) → Algorithmes t n v fv avant apres)
-    × ((cle ≡ sshd-Cle.Macs) → Algorithmes t n v fv avant apres)
-    × ((cle ≡ sshd-Cle.KexAlgorithms) → Algorithmes t n v fv avant apres)
-    × ((cle ≡ sshd-Cle.HostKeyAlgorithms) → Algorithmes t n v fv avant apres)
-    × ((cle ≡ sshd-Cle.PubkeyAcceptedAlgorithms) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.Ciphers) → Algorithmes t n a b avant apres)
+    × ((cle ≡ sshd-Cle.Macs) → Algorithmes t n a b avant apres)
+    × ((cle ≡ sshd-Cle.KexAlgorithms) → Algorithmes t n a b avant apres)
+    × ((cle ≡ sshd-Cle.HostKeyAlgorithms) → Algorithmes t n a b avant apres)
+    × ((cle ≡ sshd-Cle.PubkeyAcceptedAlgorithms) → Algorithmes t n a b avant apres)
     × ((cle ≡ sshd-Cle.MaxAuthTries) → Si (6 < nombre t a b)
         (constat Regle.EssaisNombreux n a b) avant apres)
     × ((cle ≡ sshd-Cle.Include)
@@ -807,10 +810,20 @@ Reprise t j f r =
   ((j < f) × (get_or t j 0 ≡ 58) × (x : ℕ) × Premier t 61 (j + 1) f x × (r ≡ x + 1))
   ⊎ (¬ ((j < f) × (get_or t j 0 ≡ 58)) × (r ≡ j + 1))
 
+-- Une autre liste d'hôtes (après `:`) repart sans étiquette.
+abbrev pub sans_etiquettes : sudoers-Etat → sudoers-Etat
+sans_etiquettes e = record { tous = e.tous; sans_mot_de_passe = false; setenv = false; setenv_signale = e.setenv_signale; }
+
+abbrev pub NouvelleListe : List ℕ → ℕ → ℕ → sudoers-Etat → sudoers-Etat → Type 0
+NouvelleListe t j f e e2 =
+  ((j < f) × (get_or t j 0 ≡ 58) × (e2 ≡ sans_etiquettes e))
+  ⊎ (¬ ((j < f) × (get_or t j 0 ≡ 58)) × (e2 ≡ e))
+
 -- La commande qui commence en `i` jusqu'à sa coupure, puis la reprise `r`.
 abbrev pub PasCommande : List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → ℕ → Type 0
 PasCommande t n i f e avant e2 apres r = (i < r) × (r ≤ f + 1)
-  × (j : ℕ) × FinCommande t i f j × Commande t n i j e avant e2 apres × Reprise t j f r
+  × (j : ℕ) × FinCommande t i f j × (e1 : sudoers-Etat) × Commande t n i j e avant e1 apres
+  × NouvelleListe t j f e1 e2 × Reprise t j f r
 
 abbrev pub Commandes : ℕ → List ℕ → ℕ → ℕ → ℕ → sudoers-Etat → List Constat → sudoers-Etat → List Constat → Type 0
 Commandes zero t n i f e avant e2 apres = ⊥
@@ -852,12 +865,24 @@ AliasCommandes (suc k) t n i f avant apres =
 abbrev pub Dangereuse : List ℕ → ℕ → ℕ → Type 0
 Dangereuse t i j = (k : ℕ) × (w : List ℕ) × (get_elem? variables k ≡ Some w) × Egal t i j w
 
--- Le nom qui commence en `i` (SUD03 s'il est dangereux), ou l'octet `i`.
+-- `t[i..j]` est le début d'une variable dangereuse (un nom suivi de `*`).
+abbrev pub DebutDangereux : List ℕ → ℕ → ℕ → Type 0
+DebutDangereux t i j = (k : ℕ) × (w : List ℕ) × (get_elem? variables k ≡ Some w) × (j ≤ length t) × (i ≤ j)
+  × (j - i ≤ length w) × ((x : ℕ) → x < j - i → octet t (i + x) ≡ octet w x)
+
+-- Ce qui commence en `i` : un nom (SUD03 s'il est dangereux ; suivi de `*`,
+-- s'il commence une variable dangereuse), un `*` seul (toutes les variables,
+-- SUD03), ou un autre octet.
 abbrev pub PasVariable : List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → ℕ → Type 0
 PasVariable t n i f avant apres r = (i < r) × (r ≤ f + 1)
-  × (((de_mot (get_or t i 0) ≡ false) × (r ≡ i + 1) × (apres ≡ avant))
-    ⊎ ((de_mot (get_or t i 0) ≡ true) × Tant (λ x. de_mot (get_or t x 0)) (i + 1) f r
-        × Si (Dangereuse t i r) (constat Regle.VariableDangereuse n i r) avant apres))
+  × (((de_mot (get_or t i 0) ≡ false) × (get_or t i 0 ≢ 42) × (r ≡ i + 1) × (apres ≡ avant))
+    ⊎ ((de_mot (get_or t i 0) ≡ false) × (get_or t i 0 ≡ 42) × (r ≡ i + 1)
+        × (apres ≡ avant ++ [ constat Regle.VariableDangereuse n i (i + 1) ]))
+    ⊎ ((de_mot (get_or t i 0) ≡ true) × (j : ℕ) × Tant (λ x. de_mot (get_or t x 0)) (i + 1) f j
+        × ((((j < f) × (get_or t j 0 ≡ 42)) × (r ≡ j + 1)
+              × Si (DebutDangereux t i j) (constat Regle.VariableDangereuse n i (j + 1)) avant apres)
+          ⊎ (¬ ((j < f) × (get_or t j 0 ≡ 42)) × (r ≡ j)
+              × Si (Dangereuse t i j) (constat Regle.VariableDangereuse n i j) avant apres))))
 
 -- Les noms de la liste `env_keep` à partir de `i`, en `k` pas au plus.
 abbrev pub Variables : ℕ → List ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0

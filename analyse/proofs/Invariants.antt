@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.analyse.crate.given use
-    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-fin_cle-given, octets-premier_blanc-given, sshd-algorithme-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_reglage-given, sudoers-variable-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-apres_cible-given, sudoers-options-given, sudoers-nom-given, sudoers-joker-given, sudoers-echappement-given
+    octets-egal-given, octets-egal_sans_casse-given, octets-position-given, octets-position_sans_casse-given, octets-fin_de_ligne-given, octets-sauter_blancs-given, octets-fin_mot-given, octets-chercher-given, sudoers-sauter-given, sudoers-fin_jeton-given, sudoers-debut_commentaire-given, octets-retirer_blancs_finaux-given, sudoers-rogner-given, octets-nombre-given, octets-majuscules-given, sshd-fin_cle-given, octets-premier_blanc-given, sshd-algorithme-given, sshd-algorithmes-given, sshd-analyser-given, sudoers-fin_logique-given, sudoers-sauts-given, sudoers-analyser-given, sudoers-reglages-given, sudoers-variables-given, sudoers-alias_de_commandes-given, sudoers-regle_utilisateur-given, sudoers-commandes-given, sudoers-fin_reglage-given, sudoers-variable-given, sudoers-debut_de-given, sudoers-debut_de_variable-given, sudoers-fin_commande-given, sudoers-apres_etiquette-given, sudoers-etiquette-given, sudoers-apres_cible-given, sudoers-options-given, sudoers-nom-given, sudoers-joker-given, sudoers-echappement-given
 from Rattle.analyse.specs use AliasCommandes, Commandes, Egal, LignesSudoers, Reglages, Sudoers, Variables, separe_reglage, variables, Options, Coupe, profondeur, blanc_s, chiffre, commentaire, de_mot, echappements, etiquettes, fin_logique, guillemets, interpretes, majuscule, sauts, Lignes, Sshd, Blancs, blanc, Algos, ContientSansCasse, faibles, depart, decimal, max64, nombre, AbsentAvant, AbsentAvantSansCasse, Egal, Sans, minuscule, octet
 from Rattle.analyse.types use Constat, sudoers-Etat
 from native.List use get_elem?, get_or
@@ -305,4 +305,19 @@ sudoers-commandes = record {
           → Commandes k now.texte.now now.numero now.i now.fin now.etat.old now.constats.old e2 apres
           → (k2 : ℕ) × Commandes k2 now.texte.now now.numero now.debut now.fin now.args.etat.old now.args.constats.old e2 apres);
   loop-i-measure = λ now. now.fin + 1 - now.i;
+}
+
+abbrev pub sudoers-debut_de {𝓁} : sudoers-debut_de-given {𝓁, _}
+sudoers-debut_de = record {
+  loop-x = λ now. (now.i ≤ now.j) × (now.j ≤ length now.texte.now) × (now.j - now.i ≤ length now.mot.now) × (now.x ≤ now.j - now.i)
+      × ((y : ℕ) → y < now.x → octet now.texte.now (now.i + y) ≡ octet now.mot.now y);
+  loop-x-measure = λ now. now.j - now.i - now.x;
+}
+
+abbrev pub sudoers-debut_de_variable {𝓁} : sudoers-debut_de_variable-given {𝓁, _}
+sudoers-debut_de_variable = record {
+  loop-k = λ now. (now.constats.old ≡ now.args.constats.old) × (now.i ≤ now.j) × (now.j < length now.texte.now)
+      × ((m : ℕ) → (w : List ℕ) → m < now.k → get_elem? variables m ≡ Some w
+          → ¬ ((now.j - now.i ≤ length w) × ((x : ℕ) → x < now.j - now.i → octet now.texte.now (now.i + x) ≡ octet w x)));
+  loop-k-measure = λ now. 14 - now.k;
 }

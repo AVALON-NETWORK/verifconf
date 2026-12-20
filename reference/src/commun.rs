@@ -129,7 +129,7 @@ impl Regle {
             Regle::AlgorithmeFaible => "algorithme faible ou obsolète",
             Regle::EssaisNombreux => "MaxAuthTries au-dessus de 6",
             Regle::X11Autorise => "transfert X11 autorisé",
-            Regle::JournalMuet => "LogLevel QUIET : plus aucune trace des connexions",
+            Regle::JournalMuet => "LogLevel QUIET ou SILENT : plus aucune trace des connexions",
             Regle::PortsPasserelle => "GatewayPorts : les ports transférés écoutent sur toutes les interfaces",
             Regle::InclusionNonSuivie => "fichier inclus non analysé : le vérifier à part",
             Regle::DoublonIgnore => "option répétée : sshd garde la première valeur, celle-ci est ignorée",

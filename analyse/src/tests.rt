@@ -172,3 +172,28 @@ fn sudoers_options_de_commande() {
     let t = "web ALL = (www-data) CWD=/srv TIMEOUT=10 NOPASSWD: /usr/bin/find /srv -name x\n";
     assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("SUD07", 1)]));
 }
+
+#[test]
+#[partial]
+fn sshd_silent_et_listes_entre_guillemets() {
+    let t = "PasswordAuthentication no\nLogLevel silent\nCiphers \"-3des-cbc,aes192-ctr\"\nMACs \"+hmac-md5\"\n";
+    let c = sshd::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SSH14", 2), ("SSH11", 4)]));
+    assert!(extrait(t.as_bytes(), &c[1], b"hmac-md5"));
+}
+
+#[test]
+#[partial]
+fn sudoers_env_keep_avec_joker() {
+    let t = "Defaults env_keep += \"LD_* HOME PYTHON* XDG_*\"\nDefaults env_keep = *\n";
+    let c = sudoers::analyser(t.as_bytes());
+    assert!(attendus(&c, &[("SUD03", 1), ("SUD03", 1), ("SUD03", 2)]));
+    assert!(extrait(t.as_bytes(), &c[0], b"LD_*"));
+}
+
+#[test]
+#[partial]
+fn sudoers_autre_liste_d_hotes_sans_etiquette() {
+    let t = "bob h1 = NOPASSWD: SETENV: /bin/a : h2 = ALL\n";
+    assert!(attendus(&sudoers::analyser(t.as_bytes()), &[("SUD11", 1)]));
+}

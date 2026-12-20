@@ -32,12 +32,12 @@ $ sudo verifconf
 | SSH11 | moyenne | algorithme faible (CBC, RC4, 3DES, MD5, SHA-1, DSA…), un constat par algorithme |
 | SSH12 | faible | `MaxAuthTries` au-dessus de 6 |
 | SSH13 | faible | `X11Forwarding yes` |
-| SSH14 | moyenne | `LogLevel QUIET` |
+| SSH14 | moyenne | `LogLevel QUIET` ou `SILENT` |
 | SSH15 | faible | `GatewayPorts` |
 | SSH16 | info | option répétée : sshd garde la première valeur |
 | SUD01 | élevée | `Defaults !authenticate` |
 | SUD02 | élevée | `Defaults !env_reset` |
-| SUD03 | élevée | `env_keep` garde `LD_PRELOAD`, `PYTHONPATH`, `BASH_ENV`, `PS4`… |
+| SUD03 | élevée | `env_keep` garde `LD_PRELOAD`, `PYTHONPATH`, `BASH_ENV`, `PS4`…, nommément ou par un motif (`LD_*`, `*`) |
 | SUD04 | moyenne | `Defaults visiblepw` |
 | SUD05 | élevée | `NOPASSWD: ALL` |
 | SUD06 | élevée | `ALL` pour tous les utilisateurs |
@@ -127,7 +127,11 @@ Ce que la preuve ne dit pas :
   tests (`analyse/src/tests.rt`) en vérifient des cas connus. Une seconde
   implémentation, écrite en Rust ordinaire (`reference/`), est confrontée à
   l'analyse sur des fichiers aléatoires par `scripts/differentiel.py` : elles
-  doivent rendre exactement la même sortie ;
+  doivent rendre exactement la même sortie. Enfin, `scripts/fidelite_sshd.py`
+  et `scripts/fidelite_sudoers.py` confrontent les modèles aux vrais
+  programmes : sur des fichiers aléatoires que `sshd -T` ou `visudo` acceptent,
+  les constats doivent être ceux que commande la lecture de `sshd -T` ou de
+  `cvtsudoers -f json`. La CI les lance à chaque commit ;
 - rien sur `cli/` : la lecture des fichiers, le suivi des inclusions,
   l'affichage et la sortie JSON sont en dialecte Rust, non prouvés, et
   volontairement minces. Le test différentiel les compare quand même à la
@@ -160,6 +164,8 @@ La référence se construit avec Cargo :
 ```sh
 cargo build --release --manifest-path reference/Cargo.toml
 scripts/differentiel.py reference/target/release/verifconf-reference bazel-bin/cli/verifconf 20000
+scripts/fidelite_sshd.py bazel-bin/cli/verifconf 2000      # sshd et ssh requis
+scripts/fidelite_sudoers.py bazel-bin/cli/verifconf 2000   # visudo et cvtsudoers requis
 ```
 
 ## Arborescence
@@ -227,7 +233,10 @@ user rules with run-as users, tags, options and host lists. Loop invariants and 
 **What is not.** That the models are faithful to the real sshd and sudo (they
 are written to be read, rule by rule): unit tests check known cases, and a
 differential test compares the analysis with an independent plain-Rust
-implementation (`reference/`, `scripts/differentiel.py`). The
+implementation (`reference/`, `scripts/differentiel.py`), and
+`scripts/fidelite_sshd.py` and `scripts/fidelite_sudoers.py` check the
+findings against what the real `sshd -T` and `cvtsudoers -f json` read from
+random files, on every commit. The
 `cli/` layer (file reading, includes, text and JSON output) is plain Rust and
 not proved.
 

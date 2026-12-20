@@ -6,6 +6,7 @@ mod Unicite ⦃this_target : ThisTarget⦄ where
 -- l'analyse, qui le satisfait, est donc exactement la sienne.
 
 from Rattle.analyse.specs use
+    DebutDangereux, NouvelleListe,
     AliasCommandes, ApresCible, Commande, Commandes, Dangereuse, Definition, Echappement, EnvKeep, Joker, Ligne, LignesSudoers,
     Logique, Marque, Options, PasAlias, PasCommande, PasLigne, PasReglage, PasVariable, PourTous, Recul, Reglage,
     ReglageNie, ReglagePose, Reglages, RegleUtilisateur, ReglesChemin, ReglesTout, Reprise, SetenvUneFois, Sudoers,
@@ -75,11 +76,11 @@ controle-unique t n cle v fv a b avant x y h1 h2 =
     | sshd-Cle.X11Forwarding ↦ λ h1 h2. si-unique _ _ avant x y (h1.8 refl) (h2.8 refl)
     | sshd-Cle.LogLevel ↦ λ h1 h2. si-unique _ _ avant x y (h1.9 refl) (h2.9 refl)
     | sshd-Cle.GatewayPorts ↦ λ h1 h2. si-unique _ _ avant x y (h1.10 refl) (h2.10 refl)
-    | sshd-Cle.Ciphers ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.11 refl) (h2.11 refl)
-    | sshd-Cle.Macs ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.12 refl) (h2.12 refl)
-    | sshd-Cle.KexAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.13 refl) (h2.13 refl)
-    | sshd-Cle.HostKeyAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.14 refl) (h2.14 refl)
-    | sshd-Cle.PubkeyAcceptedAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.15 refl) (h2.15 refl)
+    | sshd-Cle.Ciphers ↦ λ h1 h2. algorithmes-unique t n a b avant x y (h1.11 refl) (h2.11 refl)
+    | sshd-Cle.Macs ↦ λ h1 h2. algorithmes-unique t n a b avant x y (h1.12 refl) (h2.12 refl)
+    | sshd-Cle.KexAlgorithms ↦ λ h1 h2. algorithmes-unique t n a b avant x y (h1.13 refl) (h2.13 refl)
+    | sshd-Cle.HostKeyAlgorithms ↦ λ h1 h2. algorithmes-unique t n a b avant x y (h1.14 refl) (h2.14 refl)
+    | sshd-Cle.PubkeyAcceptedAlgorithms ↦ λ h1 h2. algorithmes-unique t n a b avant x y (h1.15 refl) (h2.15 refl)
     | sshd-Cle.MaxAuthTries ↦ λ h1 h2. si-unique _ _ avant x y (h1.16 refl) (h2.16 refl)
     | sshd-Cle.Include ↦ λ h1 h2. h1.17 refl ∙ sym (h2.17 refl)
     | sshd-Cle.KbdInteractiveAuthentication ↦ λ h1 h2. h1.18 refl ∙ sym (h2.18 refl)
@@ -477,12 +478,19 @@ reprise-unique t j f r1 r2 h1 h2 = elim h1 [
         inl b ↦ absurd (a.0 (b.0, b.1))
       | inr b ↦ a.1 ∙ sym b.1 ] ]
 
+pub nouvelle-liste-unique : (t : List ℕ) (j f : ℕ) (e x y : sudoers-Etat) → NouvelleListe t j f e x → NouvelleListe t j f e y → x ≡ y
+nouvelle-liste-unique t j f e x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.2 ∙ sym b.2 | inr b ↦ absurd (b.0 (a.0, a.1)) ]
+  | inr a ↦ elim h2 [ inl b ↦ absurd (a.0 (b.0, b.1)) | inr b ↦ a.1 ∙ sym b.1 ] ]
+
 pub pas-commande-unique : (t : List ℕ) (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat) (r1 r2 : ℕ)
     → PasCommande t n i f e avant e1 x r1 → PasCommande t n i f e avant e2 y r2 → (e1 ≡ e2) × (x ≡ y) × (r1 ≡ r2)
-pas-commande-unique t n i f e avant e1 e2 x y r1 r2 (l1, b1, j1, fc1, c1, p1) (l2, b2, j2, fc2, c2, p2) =
+pas-commande-unique t n i f e avant e1 e2 x y r1 r2 (l1, b1, j1, fc1, m1, c1, n1, p1) (l2, b2, j2, fc2, m2, c2, n2, p2) =
   let ej = fin-commande-unique t i f j1 j2 fc1 fc2 in
-  let (ee, ex) = commande-unique t n i j1 e avant e1 e2 x y c1 (subst (λ z. Commande t n i z e avant e2 y) (sym ej) c2) in
-  (ee, ex, reprise-unique t j1 f r1 r2 p1 (subst (λ z. Reprise t z f r2) (sym ej) p2))
+  let (em, ex) = commande-unique t n i j1 e avant m1 m2 x y c1 (subst (λ z. Commande t n i z e avant m2 y) (sym ej) c2) in
+  (nouvelle-liste-unique t j1 f m1 e1 e2 n1
+      (subst (λ z. NouvelleListe t j1 f z e2) (sym em) (subst (λ z. NouvelleListe t z f m2 e2) (sym ej) n2)),
+    ex, reprise-unique t j1 f r1 r2 p1 (subst (λ z. Reprise t z f r2) (sym ej) p2))
 
 pub commandes-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (e : sudoers-Etat) (avant : List Constat) (e1 e2 : sudoers-Etat) (x y : List Constat)
     → Commandes k1 t n i f e avant e1 x → Commandes k2 t n i f e avant e2 y → (e1 ≡ e2) × (x ≡ y)
@@ -538,14 +546,29 @@ pub pas-variable-unique : (t : List ℕ) (n i f : ℕ) (avant x y : List Constat
     → PasVariable t n i f avant x r1 → PasVariable t n i f avant y r2 → (x ≡ y) × (r1 ≡ r2)
 pas-variable-unique t n i f avant x y r1 r2 (l1, b1, v1) (l2, b2, v2) = elim v1 [
     inl a ↦ elim v2 [
-        inl b ↦ (a.2 ∙ sym b.2, a.1 ∙ sym b.1)
-      | inr b ↦ absurd (grind (a.0, b.0)) ]
-  | inr a ↦ elim v2 [
-        inl b ↦ absurd (grind (a.0, b.0))
-      | inr b ↦
-          let er = tant-unique (λ x. de_mot (get_or t x 0)) (i + 1) f r1 r2 a.1 b.1 in
-          (si-unique _ _ avant x y a.2
-            (subst (λ z. Si (Dangereuse t i z) (constat Regle.VariableDangereuse n i z) avant y) (sym er) b.2), er) ] ]
+        inl b ↦ (a.3 ∙ sym b.3, a.2 ∙ sym b.2)
+      | inr br ↦ elim br [ inl b ↦ absurd (a.1 b.1) | inr b ↦ absurd (grind (a.0, b.0)) ] ]
+  | inr ar ↦ elim ar [
+      inl a ↦ elim v2 [
+          inl b ↦ absurd (b.1 a.1)
+        | inr br ↦ elim br [ inl b ↦ (a.3 ∙ sym b.3, a.2 ∙ sym b.2) | inr b ↦ absurd (grind (a.0, b.0)) ] ]
+    | inr a ↦ elim v2 [
+          inl b ↦ absurd (grind (a.0, b.0))
+        | inr br ↦ elim br [
+            inl b ↦ absurd (grind (a.0, b.0))
+          | inr b ↦
+              let ej = tant-unique (λ x. de_mot (get_or t x 0)) (i + 1) f a.1 b.1 a.2 b.2 in
+              elim a.3 [
+                  inl ya ↦ elim b.3 [
+                      inl yb ↦ (si-unique _ _ avant x y ya.2
+                          (subst (λ z. Si (DebutDangereux t i z) (constat Regle.VariableDangereuse n i (z + 1)) avant y) (sym ej) yb.2),
+                        ya.1 ∙ ap (λ z. z + 1) ej ∙ sym yb.1)
+                    | inr yb ↦ absurd (yb.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 42)) ej ya.0)) ]
+                | inr ya ↦ elim b.3 [
+                      inl yb ↦ absurd (ya.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 42)) (sym ej) yb.0))
+                    | inr yb ↦ (si-unique _ _ avant x y ya.2
+                          (subst (λ z. Si (Dangereuse t i z) (constat Regle.VariableDangereuse n i z) avant y) (sym ej) yb.2),
+                        ya.1 ∙ ej ∙ sym yb.1) ] ] ] ] ] ]
 
 pub variables-unique : (k1 k2 : ℕ) (t : List ℕ) (n i f : ℕ) (avant x y : List Constat)
     → Variables k1 t n i f avant x → Variables k2 t n i f avant y → x ≡ y

@@ -369,7 +369,8 @@ fn variable(texte: &[u8], numero: usize, i: usize, j: usize, constats: &mut Vec<
     }
 }
 
-/// Les variables dangereuses d'une liste `env_keep`, chacune entière.
+/// Les variables dangereuses d'une liste `env_keep` : un nom entier, ou un
+/// début de nom suivi de `*`.
 fn variables(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &mut Vec<Constat>)
     requires { debut ≤ fin × fin ≤ length texte.now }
     ensures { (k : ℕ) × specs.Variables k texte.now numero debut fin constats.old constats.new }
@@ -380,8 +381,8 @@ fn variables(texte: &[u8], numero: usize, debut: usize, fin: usize, constats: &m
     }
 }
 
-/// Le nom qui commence en `i`, ou l'octet `i` s'il n'en commence pas un :
-/// rend la position qui suit.
+/// Ce qui commence en `i` dans une liste `env_keep` : un nom, éventuellement
+/// suivi de `*`, un `*` seul, ou un autre octet. Rend la position qui suit.
 fn pas_variable(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mut Vec<Constat>) -> usize
     requires { i < fin × fin ≤ length texte.now }
     ensures { specs.PasVariable texte.now numero i fin constats.old constats.new result }
@@ -389,10 +390,58 @@ fn pas_variable(texte: &[u8], numero: usize, i: usize, fin: usize, constats: &mu
     if est_mot(texte[i]) {
         // `texte[i]` est déjà un caractère de mot : la recherche repart après.
         let j = fin_mot(texte, i + 1, fin);
-        variable(texte, numero, i, j, constats);
-        j
+        if j < fin && texte[j] == b'*' {
+            debut_de_variable(texte, numero, i, j, constats);
+            j + 1
+        } else {
+            variable(texte, numero, i, j, constats);
+            j
+        }
+    } else if texte[i] == b'*' {
+        // `*` seul garde toutes les variables.
+        signaler(constats, Regle::VariableDangereuse, numero, i, i + 1);
+        i + 1
     } else {
         i + 1
+    }
+}
+
+/// `texte[i..j]` est le début de `mot`.
+fn debut_de(texte: &[u8], i: usize, j: usize, mot: &[u8]) -> bool
+    requires { i ≤ j × j ≤ length texte.now }
+    ensures {
+        (result ≡ true) ↔ ((j - i ≤ length mot.now) × ((x : ℕ) → x < j - i → specs.octet texte.now (i + x) ≡ specs.octet mot.now x))
+    }
+{
+    if j - i > mot.len() {
+        return false;
+    }
+    let mut x = 0;
+    while x < j - i {
+        if texte[i + x] != mot[x] {
+            return false;
+        }
+        x += 1;
+    }
+    true
+}
+
+/// SUD03 sur un nom suivi de `*` (`texte[i..j]` puis `*`) : il garde toutes
+/// les variables qui commencent ainsi.
+fn debut_de_variable(texte: &[u8], numero: usize, i: usize, j: usize, constats: &mut Vec<Constat>)
+    requires { i ≤ j × j < length texte.now }
+    ensures {
+        specs.Si (specs.DebutDangereux texte.now i j) (specs.constat types.Regle.VariableDangereuse numero i (j + 1))
+            constats.old constats.new
+    }
+{
+    let mut k = 0;
+    while k < VARIABLES.len() {
+        if debut_de(texte, i, j, VARIABLES[k]) {
+            signaler(constats, Regle::VariableDangereuse, numero, i, j + 1);
+            return;
+        }
+        k += 1;
     }
 }
 
@@ -478,7 +527,19 @@ fn pas_commande(texte: &[u8], numero: usize, i: usize, fin: usize, etat: &mut Et
 {
     let j = fin_commande(texte, i, fin);
     commande(texte, numero, i, j, etat, constats);
+    nouvelle_liste(texte, j, fin, etat);
     reprise(texte, j, fin)
+}
+
+/// Une autre liste d'hôtes (après `:`) repart sans étiquette.
+fn nouvelle_liste(texte: &[u8], j: usize, fin: usize, etat: &mut Etat)
+    requires { fin ≤ length texte.now }
+    ensures { specs.NouvelleListe texte.now j fin etat.old etat.new }
+{
+    if j < fin && texte[j] == b':' {
+        etat.sans_mot_de_passe = false;
+        etat.setenv = false;
+    }
 }
 
 /// Après la commande qui finit en `j` : la suivante, ou après le `=` d'une

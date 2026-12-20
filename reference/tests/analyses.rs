@@ -241,3 +241,35 @@ fn octets_quelconques() {
         }
     }
 }
+
+#[test]
+fn sshd_silent_et_listes_entre_guillemets() {
+    let t = "PasswordAuthentication no\nLogLevel silent\nCiphers \"-3des-cbc,aes192-ctr\"\nMACs \"+hmac-md5\"\n";
+    let c = sshd::analyser(t.as_bytes());
+    assert_eq!(regles(&c), vec![(Regle::JournalMuet, 2), (Regle::AlgorithmeFaible, 4)]);
+    assert_eq!(extrait(t, &c[1]), "hmac-md5");
+}
+
+#[test]
+fn sudoers_env_keep_avec_joker() {
+    let t = "Defaults env_keep += \"LD_* HOME PYTHON* XDG_*\"\nDefaults env_keep = *\n";
+    let c = sudoers::analyser(t.as_bytes());
+    assert_eq!(
+        regles(&c),
+        vec![
+            (Regle::VariableDangereuse, 1),
+            (Regle::VariableDangereuse, 1),
+            (Regle::VariableDangereuse, 2)
+        ]
+    );
+    assert_eq!(extrait(t, &c[0]), "LD_*");
+}
+
+#[test]
+fn sudoers_autre_liste_d_hotes_sans_etiquette() {
+    let t = "bob h1 = NOPASSWD: SETENV: /bin/a : h2 = ALL\n";
+    assert_eq!(
+        regles(&sudoers::analyser(t.as_bytes())),
+        vec![(Regle::SetenvAutorise, 1)]
+    );
+}
