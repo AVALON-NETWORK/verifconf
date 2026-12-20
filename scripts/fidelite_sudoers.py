@@ -141,7 +141,7 @@ def main():
     nombre = int(sys.argv[2]) if len(sys.argv) > 2 else 2000
     r = random.Random(int(sys.argv[3]) if len(sys.argv) > 3 else 1)
     compares = {"SUD01", "SUD02", "SUD03", "SUD04", "SUD05", "SUD06", "SUD07", "SUD08", "SUD09", "SUD10"}
-    refuses = ecarts = 0
+    refuses = ecarts = illisibles = 0
     resume = collections.Counter()
     with tempfile.TemporaryDirectory() as d:
         chemin = os.path.join(d, "sudoers")
@@ -156,7 +156,16 @@ def main():
             if p.returncode != 0:
                 refuses += 1
                 continue
-            att, setenv = attendus(json.loads(p.stdout) if p.stdout.strip() else {})
+            try:
+                lu = json.loads(p.stdout) if p.stdout.strip() else {}
+            except json.JSONDecodeError as e:
+                # Certains cvtsudoers (1.9.15) écrivent un JSON invalide : l'oracle se tait.
+                illisibles += 1
+                if illisibles == 1:
+                    print(f"--- JSON invalide de cvtsudoers ({e}) pour :")
+                    print(texte, end="")
+                continue
+            att, setenv = attendus(lu)
             q = subprocess.run([verifconf, "--json", "sudoers", chemin], capture_output=True, text=True)
             trouves = json.loads(q.stdout)
             vus = collections.Counter(c["code"] for c in trouves if c["code"] in compares)
@@ -172,7 +181,8 @@ def main():
                 if ecarts <= 6:
                     print(f"--- écart n° {n} : sudo {dict(att)} {setenv}, verifconf {dict(vus)} {sud11}")
                     print(texte, end="")
-    print(f"{nombre} fichiers, {refuses} refusés par visudo, {ecarts} écarts", dict(resume) if resume else "")
+    print(f"{nombre} fichiers, {refuses} refusés par visudo, {illisibles} illisibles par cvtsudoers, {ecarts} écarts",
+          dict(resume) if resume else "")
     sys.exit(1 if ecarts else 0)
 
 
