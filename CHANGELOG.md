@@ -5,6 +5,8 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 
 ## [Non publié]
 
+## [0.3.1] - 2026-12-20
+
 ### Corrigé
 - SSH14 signale aussi `LogLevel SILENT`.
 - SSH11 lit une liste d'algorithmes entre guillemets comme sshd :
@@ -44,6 +46,7 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 - Vérificateur de `sshd_config` (16 règles) et de `sudoers` (11 règles),
   inclusions suivies ; analyse prouvée `#![total]` par Rattle.
 
+[0.3.1]: https://github.com/AVALON-NETWORK/verifconf/releases/tag/v0.3.1
 [0.3.0]: https://github.com/AVALON-NETWORK/verifconf/releases/tag/v0.3.0
 [0.2.0]: https://github.com/AVALON-NETWORK/verifconf/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AVALON-NETWORK/verifconf/commit/400e52f
