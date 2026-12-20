@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preuves:
+    name: Preuves et tests (Rattle)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rattle
+        run: scripts/rattle.sh "$RUNNER_TEMP/rattle"
+      - name: Vérifier les preuves et construire
+        run: bazel build //analyse //cli:verifconf
+      - name: Tests
+        run: bazel test //analyse:analyse_test
+      - name: Binaire
+        run: |
+          mkdir -p dist
+          cp bazel-bin/cli/verifconf dist/verifconf
+          dist/verifconf --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verifconf
+          path: dist/verifconf
+          if-no-files-found: error
+
+  reference:
+    name: Référence (Rust)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format, clippy, tests
+        working-directory: reference
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo build --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference
+          path: reference/target/release/verifconf-reference
+          if-no-files-found: error
+
+  differentiel:
+    name: Test différentiel
+    needs: [preuves, reference]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: bin
+          merge-multiple: true
+      - name: 20 000 fichiers aléatoires
+        env:
+          GRAINE: ${{ github.run_number }}
+        run: |
+          chmod +x bin/*
+          python3 scripts/differentiel.py bin/verifconf-reference bin/verifconf 20000 "$GRAINE"

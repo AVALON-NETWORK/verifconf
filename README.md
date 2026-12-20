@@ -1,5 +1,7 @@
 # verifconf
 
+[![CI](https://github.com/AVALON-NETWORK/verifconf/actions/workflows/ci.yml/badge.svg)](https://github.com/AVALON-NETWORK/verifconf/actions/workflows/ci.yml)
+
 Un vérificateur de `sshd_config` et de `sudoers` dont l'analyse est prouvée
 par [Rattle](https://github.com/anthropics/rattle) : elle se termine sur
 n'importe quel fichier, sans panique, débordement ni accès hors bornes, et
@@ -127,11 +129,17 @@ effective).
 
 ## Construire
 
-Il faut [Rattle](https://github.com/anthropics/rattle) déjà construit (voir
-son README) et Bazel par bazelisk.
+Il faut Bazel par bazelisk, Git et curl, sur x86-64 Linux.
+`scripts/rattle.sh` clone [Rattle](https://github.com/anthropics/rattle) au
+commit épinglé et y pose le compilateur amorcé après avoir vérifié son
+empreinte. Rattle ne publie pas de binaire : celui-ci est joint à la version
+[`outillage-rattle-3237c14`](https://github.com/AVALON-NETWORK/verifconf/releases/tag/outillage-rattle-3237c14).
+Pour ne pas lui faire confiance, amorcez Rattle vous-même au même commit
+(`./bootstrap.sh`, plusieurs heures) et donnez le résultat par
+`RATTLE_BINAIRE=build/rattle` ; le script exige la même empreinte.
 
 ```sh
-echo 'common --override_module=rattle=/chemin/vers/rattle/rattle' > user.bazelrc
+scripts/rattle.sh ../rattle               # écrit user.bazelrc
 bazel build //analyse //cli:verifconf     # vérifie les preuves et construit
 bazel test //analyse:analyse_test
 bazel run //analyse:analyse.dev           # itération rapide sur les preuves
@@ -153,7 +161,8 @@ scripts/differentiel.py reference/target/release/verifconf-reference bazel-bin/c
 | `analyse/specs/` | définitions des spécifications fonctionnelles |
 | `cli/` | le programme : arguments, fichiers, inclusions, affichage |
 | `reference/` | la même analyse en Rust ordinaire, oracle du test différentiel |
-| `scripts/` | test différentiel |
+| `scripts/` | test différentiel, préparation de Rattle |
+| `.github/workflows/` | CI (preuves, tests, référence, différentiel) et publication attestée |
 
 ## Licence
 
@@ -204,9 +213,12 @@ implementation (`reference/`, `scripts/differentiel.py`) cover that. The
 `cli/` layer (file reading, includes, text and JSON output) is plain Rust and
 not proved.
 
-**Build.** With Rattle built locally, put
-`common --override_module=rattle=/path/to/rattle/rattle` in `user.bazelrc`,
-then `bazel build //analyse //cli:verifconf` and
-`bazel test //analyse:analyse_test`.
+**Build.** `scripts/rattle.sh ../rattle` clones Rattle at the pinned commit,
+installs the bootstrapped compiler after checking its SHA-256 (attached to the
+`outillage-rattle-3237c14` release, or your own bootstrap through
+`RATTLE_BINAIRE`) and writes `user.bazelrc`; then
+`bazel build //analyse //cli:verifconf` and
+`bazel test //analyse:analyse_test`. CI rechecks every proof on each commit,
+and each release carries a static binary with a build provenance attestation.
 
 License: MIT.
