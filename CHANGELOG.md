@@ -6,8 +6,8 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 ## [Non publié]
 
 ### Modifié
-- La preuve couvre toutes les règles d'une ligne de sshd (SSH01, SSH02, SSH04,
-  SSH06 à SSH15, GEN01) : constat rendu exactement quand la valeur le demande.
+- L'analyse de `sshd_config` est prouvée entière : la liste des constats est
+  conforme au modèle écrit dans la spécification, pour tout fichier.
 
 ## [0.2.0] - 2026-12-20
 

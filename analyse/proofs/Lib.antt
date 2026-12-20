@@ -3,16 +3,16 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, has_some, same_elements
 from Rattle.analyse.types use Constat, Regle
-from Rattle.analyse.crate.needs use octets-nombre-chiffres-preserved-goal, octets-nombre-returns-goal, sshd-algorithmes-loop-p-preserved-goal
-from Rattle.analyse.specs use Algos, Faible, Si, constat, decimal, max64, nombre, separateur
+from Rattle.analyse.crate.needs use octets-nombre-chiffres-preserved-goal, octets-nombre-returns-goal, sshd-algorithmes-loop-p-preserved-goal, sshd-lire_ligne-returns-goal, sshd-analyser-lignes-preserved-goal, sshd-analyser-returns-goal
+from Rattle.analyse.specs use Globales, Lignes, Sshd, Premier, PremierBlanc, SauteBlancs, EgalSansCasse, Algos, Faible, Si, constat, decimal, max64, nombre, separateur
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from native.List use get_elem?, get_elem?-eq-get_or, get_or
+from native.List use get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or
 from std.Path use ap, subst, sym, ◌∙◌
 
 -- La portion `t[i..fin]` commence par l'octet `c` de la position `i`.
@@ -106,4 +106,97 @@ sshd-algorithmes-loop-p-preserved known =
             let h2 : Algos (fin - (p + 1)) t n d (p + 1) cur apres = grind (h, pp, way.d-is, way.constats-is) in
             suite apres (rw (eq) (algos-non (fin - (p + 1)) t n d p cur apres sep h2))) ]
 
-pub ruleset default_tactic = (auto, octet-or)
+-- Une portion égale, casse ignorée, à deux mots en minuscules : les deux
+-- mots sont les mêmes. Deux mots-clés différents ne se confondent donc pas.
+pub exclusif : (t : List ℕ) (d f : ℕ) (u w : List ℕ) → EgalSansCasse t d f u → EgalSansCasse t d f w → u ≡ w
+exclusif t d f u w (fl, df, lu, pu) (_, _, lw, pw) =
+  same_elements u w (λ i.
+    let cas : (i < length u) ⊎ (length u ≤ i) = omega in
+    elim cas [
+        inl lt ↦
+          let (x, at) = has_some t (d + i) (omega) in
+          sym (pu i x at lt) ∙ pw i x at (omega)
+      | inr ge ↦ get_elem?-eq-none u ge ∙ sym (get_elem?-eq-none w (omega)) ])
+
+pub sshd-lire_ligne-returns {𝓁} : sshd-lire_ligne-returns-goal {𝓁}
+sshd-lire_ligne-returns known =
+  let t = known.args.texte.now in
+  let fin = known.args.fin in
+  let i = known.sauter_blancs-i.result in
+  let v0 = known.sauter_blancs-v0.result in
+  let v = known.after-if-v0-fin.v in
+  let fv = known.retirer_blancs_finaux-fin_valeur.result in
+  let lt : i < fin = grind (known.sauter_blancs-i.ensures.value, known.if-i-fin.is) in
+  let diese : get_or t i 0 ≢ 35 =
+    λ h. known.if-texte-eq35.is (sym (octet-or t i known.element-texte.value known.element-texte.is) ∙ h) in
+  let e = known.reconnaitre.ensures in
+  (i, known.sauter_blancs-i.ensures.value,
+    inr (lt, diese, _, refl, known.fin_cle-j.result, known.fin_cle-j.ensures.value,
+      (e.cle_permitrootlogin, e.cle_passwordauthentication, e.cle_permitemptypasswords, e.cle_kbdinteractiveauthentication, e.cle_usepam, e.cle_permituserenvironment, e.cle_strictmodes, e.cle_hostbasedauthentication, e.cle_ignorerhosts, e.cle_protocol, e.cle_ciphers, e.cle_macs, e.cle_kexalgorithms, e.cle_hostkeyalgorithms, e.cle_pubkeyacceptedalgorithms, e.cle_maxauthtries, e.cle_x11forwarding, e.cle_loglevel, e.cle_gatewayports, e.cle_include, e.cle_match, e.aucune),
+      v0, known.sauter_blancs-v0.ensures.value, 
+      elim known.after-if-v0-fin.branch [
+      inl way ↦ inl ((way.if-v0-fin.is, octet-or t v0 way.element-texte-2.value way.element-texte-2.is ∙ way.if-texte-eq61.is),
+          subst (λ x. SauteBlancs t (v0 + 1) fin x) (sym way.v-is) way.sauter_blancs-v.ensures.value)
+    | inr way ↦ inr (λ h. elim way.not-then-v0-fin.branch [
+            inl w ↦ omega only (h.0, w.if-v0-fin.is)
+          | inr w ↦ w.if-texte-eq61.is (sym (octet-or t v0 w.element-texte-2.value w.element-texte-2.is) ∙ h.1) ],
+          way.v-is) ],
+      known.retirer_blancs_finaux-fin_valeur.ensures.value,
+      elim known.after-if-v-fin_valeur.branch [
+      inl way ↦ inl ((way.if-v-fin_valeur.is, octet-or t v way.element-texte-2.value way.element-texte-2.is ∙ way.if-texte-eq34.is),
+          way.a-is ∙ way.a.is,
+          subst (λ x. Premier t 34 known.after-if-v-fin_valeur.a fv x) (sym way.b-is)
+            (subst (λ x. Premier t 34 x fv way.chercher-b.result) (sym way.a-is) way.chercher-b.ensures.value))
+    | inr way ↦ inr (λ h. elim way.not-then-v-fin_valeur.branch [
+            inl w ↦ omega only (h.0, w.if-v-fin_valeur.is)
+          | inr w ↦ w.if-texte-eq34.is (sym (octet-or t v w.element-texte-2.value w.element-texte-2.is) ∙ h.1) ],
+          way.a-is,
+          subst (λ x. PremierBlanc t known.after-if-v-fin_valeur.a fv x) (sym way.b-is)
+            (subst (λ x. PremierBlanc t x fv way.premier_blanc-b.result) (sym way.a-is) way.premier_blanc-b.ensures.value)) ]))
+
+pub sshd-analyser-lignes-preserved {𝓁} : sshd-analyser-lignes-preserved-goal {𝓁}
+sshd-analyser-lignes-preserved known =
+  let (dl, nd, lv, suite) = known.lignes.invariant in
+  let t = known.args.texte.now in
+  let f = known.fin_de_ligne-fin.result in
+  let fl = known.fin_de_ligne-fin.ensures.value in
+  let l2 = known.len-2.ensures.value in
+  let flt : f < length t = omega only (fl.1, l2, known.if-fin-len.is) in
+  let db = known.debut.is in
+  let nb = known.numero.is in
+  let m2 = known.borrow-appliquer.new in
+  let v2 = known.borrow-appliquer-2.new in
+  let c2 = known.borrow-appliquer-3.new in
+  (omega only (db, flt), omega only (db, nb, nd, fl.0), known.ranges-returned-vues.vues-length,
+    λ k apres h.
+      let h2 : Lignes k t (f + 1) (known.lignes.numero + 1) m2 v2 c2 apres =
+        subst (λ y. Lignes k t (f + 1) y m2 v2 c2 apres) nb
+          (subst (λ x. Lignes k t x known.numero.result m2 v2 c2 apres) db h) in
+      suite (suc k) apres
+        (f, fl, known.lire_ligne-r.result, known.lire_ligne-r.ensures.value, m2, v2, c2,
+          known.appliquer.ensures.value, inr (flt, h2)))
+
+pub sshd-analyser-returns {𝓁} : sshd-analyser-returns-goal {𝓁}
+sshd-analyser-returns known =
+  let (dl, nd, lv, suite) = known.lignes.invariant in
+  let t = known.args.texte.now in
+  let d = known.lignes.debut in
+  let l1 = known.len.ensures.value in
+  elim known.after-lignes.branch [
+      inl way ↦
+        let f = way.fin_de_ligne-fin.result in
+        let fl = way.fin_de_ligne-fin.ensures.value in
+        let feq : f ≡ length t = way.if-fin-len.is ∙ way.len-2.ensures.value in
+        let m2 = way.borrow-appliquer.new in
+        let v2 = way.borrow-appliquer-2.new in
+        let c2 = way.borrow-appliquer-3.new in
+        let g : Globales t v2 c2 known.borrow-globales.new =
+          subst (λ x. Globales t x c2 known.borrow-globales.new) way.vues-is
+            (subst (λ y. Globales t known.after-lignes.vues y known.borrow-globales.new) way.constats-is
+              known.globales.ensures.value) in
+        suite 1 known.borrow-globales.new
+          ((f, fl, way.lire_ligne-r.result, way.lire_ligne-r.ensures.value, m2, v2, c2,
+            way.appliquer.ensures.value, inl (feq, g)))
+    | inr way ↦ absurd (omega only (dl, l1, way.lignes-test.is)) ]
+
+pub ruleset default_tactic = (auto, octet-or, exclusif)

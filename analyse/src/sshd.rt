@@ -8,7 +8,7 @@
 //! celles d'un bloc `Match` sont contrôlées une à une.
 
 use crate::octets::{
-    chercher, contient, contient_sans_casse, egal_sans_casse, est_blanc, fin_de_ligne, nombre, retirer_blancs_finaux, sauter_blancs,
+    chercher, contient, contient_sans_casse, egal_sans_casse, est_blanc, fin_de_ligne, nombre, premier_blanc, retirer_blancs_finaux, sauter_blancs,
 };
 use crate::{Constat, Regle};
 
@@ -43,7 +43,7 @@ pub enum Cle {
 const NOMBRE: usize = 21;
 
 fn indice(c: Cle) -> usize
-    ensures { result < 21 }
+    ensures { (result ≡ specs.indice c) × (result < 21) }
 {
     match c {
         Cle::PermitRootLogin => 0,
@@ -72,10 +72,28 @@ fn indice(c: Cle) -> usize
 
 /// Le mot-clé `texte[debut..fin]`, sans casse ; un alias donne la même option.
 fn reconnaitre(texte: &[u8], debut: usize, fin: usize) -> Option<Cle>
-    ensures {
-        (result ≡ Some types.sshd-Cle.PermitRootLogin)
-            ↔ specs.EgalSansCasse texte.now debut fin specs.permitrootlogin
-    }
+    ensures cle_permitrootlogin { ((result ≡ Some types.sshd-Cle.PermitRootLogin) ↔ (specs.EgalSansCasse texte.now debut fin specs.permitrootlogin)) }
+    ensures cle_passwordauthentication { ((result ≡ Some types.sshd-Cle.PasswordAuthentication) ↔ (specs.EgalSansCasse texte.now debut fin specs.passwordauthentication)) }
+    ensures cle_permitemptypasswords { ((result ≡ Some types.sshd-Cle.PermitEmptyPasswords) ↔ (specs.EgalSansCasse texte.now debut fin specs.permitemptypasswords)) }
+    ensures cle_kbdinteractiveauthentication { ((result ≡ Some types.sshd-Cle.KbdInteractiveAuthentication) ↔ ((specs.EgalSansCasse texte.now debut fin specs.kbdinteractiveauthentication) ⊎ (specs.EgalSansCasse texte.now debut fin specs.challengeresponseauthentication))) }
+    ensures cle_usepam { ((result ≡ Some types.sshd-Cle.UsePam) ↔ (specs.EgalSansCasse texte.now debut fin specs.usepam)) }
+    ensures cle_permituserenvironment { ((result ≡ Some types.sshd-Cle.PermitUserEnvironment) ↔ (specs.EgalSansCasse texte.now debut fin specs.permituserenvironment)) }
+    ensures cle_strictmodes { ((result ≡ Some types.sshd-Cle.StrictModes) ↔ (specs.EgalSansCasse texte.now debut fin specs.strictmodes)) }
+    ensures cle_hostbasedauthentication { ((result ≡ Some types.sshd-Cle.HostbasedAuthentication) ↔ (specs.EgalSansCasse texte.now debut fin specs.hostbasedauthentication)) }
+    ensures cle_ignorerhosts { ((result ≡ Some types.sshd-Cle.IgnoreRhosts) ↔ (specs.EgalSansCasse texte.now debut fin specs.ignorerhosts)) }
+    ensures cle_protocol { ((result ≡ Some types.sshd-Cle.Protocol) ↔ (specs.EgalSansCasse texte.now debut fin specs.protocol)) }
+    ensures cle_ciphers { ((result ≡ Some types.sshd-Cle.Ciphers) ↔ (specs.EgalSansCasse texte.now debut fin specs.ciphers)) }
+    ensures cle_macs { ((result ≡ Some types.sshd-Cle.Macs) ↔ (specs.EgalSansCasse texte.now debut fin specs.macs)) }
+    ensures cle_kexalgorithms { ((result ≡ Some types.sshd-Cle.KexAlgorithms) ↔ (specs.EgalSansCasse texte.now debut fin specs.kexalgorithms)) }
+    ensures cle_hostkeyalgorithms { ((result ≡ Some types.sshd-Cle.HostKeyAlgorithms) ↔ (specs.EgalSansCasse texte.now debut fin specs.hostkeyalgorithms)) }
+    ensures cle_pubkeyacceptedalgorithms { ((result ≡ Some types.sshd-Cle.PubkeyAcceptedAlgorithms) ↔ ((specs.EgalSansCasse texte.now debut fin specs.pubkeyacceptedalgorithms) ⊎ (specs.EgalSansCasse texte.now debut fin specs.pubkeyacceptedkeytypes))) }
+    ensures cle_maxauthtries { ((result ≡ Some types.sshd-Cle.MaxAuthTries) ↔ (specs.EgalSansCasse texte.now debut fin specs.maxauthtries)) }
+    ensures cle_x11forwarding { ((result ≡ Some types.sshd-Cle.X11Forwarding) ↔ (specs.EgalSansCasse texte.now debut fin specs.x11forwarding)) }
+    ensures cle_loglevel { ((result ≡ Some types.sshd-Cle.LogLevel) ↔ (specs.EgalSansCasse texte.now debut fin specs.loglevel)) }
+    ensures cle_gatewayports { ((result ≡ Some types.sshd-Cle.GatewayPorts) ↔ (specs.EgalSansCasse texte.now debut fin specs.gatewayports)) }
+    ensures cle_include { ((result ≡ Some types.sshd-Cle.Include) ↔ (specs.EgalSansCasse texte.now debut fin specs.mot-include)) }
+    ensures cle_match { ((result ≡ Some types.sshd-Cle.Match) ↔ (specs.EgalSansCasse texte.now debut fin specs.mot-match)) }
+    ensures aucune { ((result ≡ None) ↔ (¬ (specs.EgalSansCasse texte.now debut fin specs.permitrootlogin) × ¬ (specs.EgalSansCasse texte.now debut fin specs.passwordauthentication) × ¬ (specs.EgalSansCasse texte.now debut fin specs.permitemptypasswords) × ¬ (specs.EgalSansCasse texte.now debut fin specs.kbdinteractiveauthentication) × ¬ (specs.EgalSansCasse texte.now debut fin specs.challengeresponseauthentication) × ¬ (specs.EgalSansCasse texte.now debut fin specs.usepam) × ¬ (specs.EgalSansCasse texte.now debut fin specs.permituserenvironment) × ¬ (specs.EgalSansCasse texte.now debut fin specs.strictmodes) × ¬ (specs.EgalSansCasse texte.now debut fin specs.hostbasedauthentication) × ¬ (specs.EgalSansCasse texte.now debut fin specs.ignorerhosts) × ¬ (specs.EgalSansCasse texte.now debut fin specs.protocol) × ¬ (specs.EgalSansCasse texte.now debut fin specs.ciphers) × ¬ (specs.EgalSansCasse texte.now debut fin specs.macs) × ¬ (specs.EgalSansCasse texte.now debut fin specs.kexalgorithms) × ¬ (specs.EgalSansCasse texte.now debut fin specs.hostkeyalgorithms) × ¬ (specs.EgalSansCasse texte.now debut fin specs.pubkeyacceptedalgorithms) × ¬ (specs.EgalSansCasse texte.now debut fin specs.pubkeyacceptedkeytypes) × ¬ (specs.EgalSansCasse texte.now debut fin specs.maxauthtries) × ¬ (specs.EgalSansCasse texte.now debut fin specs.x11forwarding) × ¬ (specs.EgalSansCasse texte.now debut fin specs.loglevel) × ¬ (specs.EgalSansCasse texte.now debut fin specs.gatewayports) × ¬ (specs.EgalSansCasse texte.now debut fin specs.mot-include) × ¬ (specs.EgalSansCasse texte.now debut fin specs.mot-match))) }
 {
     if egal_sans_casse(texte, debut, fin, b"permitrootlogin") {
         Some(Cle::PermitRootLogin)
@@ -157,31 +175,37 @@ pub struct Ligne {
 /// commentaire. Le séparateur est un blanc, ou un `=` entouré de blancs.
 pub fn lire_ligne(texte: &[u8], debut: usize, fin: usize) -> Option<Ligne>
     requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.Decoupe texte.now debut fin result }
 {
     let i = sauter_blancs(texte, debut, fin);
     if i == fin || texte[i] == b'#' {
         return None;
     }
-    let mut j = i;
-    while j < fin && !est_blanc(texte[j]) && texte[j] != b'=' {
-        j += 1;
-    }
-    let mut v = sauter_blancs(texte, j, fin);
-    if v < fin && texte[v] == b'=' {
-        v = sauter_blancs(texte, v + 1, fin);
-    }
+    let j = fin_cle(texte, i, fin);
+    let v0 = sauter_blancs(texte, j, fin);
+    let v = if v0 < fin && texte[v0] == b'=' { sauter_blancs(texte, v0 + 1, fin) } else { v0 };
     let fin_valeur = retirer_blancs_finaux(texte, v, fin);
     let mut a = v;
-    let mut b = v;
+    let b;
     if v < fin_valeur && texte[v] == b'"' {
         a = v + 1;
         b = chercher(texte, a, fin_valeur, b'"');
     } else {
-        while b < fin_valeur && !est_blanc(texte[b]) {
-            b += 1;
-        }
+        b = premier_blanc(texte, v, fin_valeur);
     }
     Some(Ligne { cle: reconnaitre(texte, i, j), valeur: v, fin_valeur, argument: a, fin_argument: b })
+}
+
+/// Fin du mot-clé qui commence à `i` : premier blanc ou `=`, ou `fin`.
+fn fin_cle(texte: &[u8], i: usize, fin: usize) -> usize
+    requires { i ≤ fin × fin ≤ length texte.now }
+    ensures { specs.FinCle texte.now i fin result }
+{
+    let mut j = i;
+    while j < fin && !est_blanc(texte[j]) && texte[j] != b'=' {
+        j += 1;
+    }
+    j
 }
 
 fn signaler(constats: &mut Vec<Constat>, regle: Regle, ligne: usize, debut: usize, fin: usize)
@@ -240,43 +264,7 @@ fn regle_protocole(texte: &[u8], numero: usize, v: usize, fv: usize, constats: &
 /// Les règles qui ne dépendent que d'une ligne : l'option `cle`, sa valeur
 /// entière `texte[v..fv]` et son premier argument `texte[a..b]`.
 fn controler(texte: &[u8], numero: usize, cle: Cle, v: usize, fv: usize, a: usize, b: usize, constats: &mut Vec<Constat>)
-    ensures {
-        ((cle ≡ types.sshd-Cle.PermitRootLogin) → specs.Si (specs.EgalSansCasse texte.now a b specs.yes)
-            (specs.constat types.Regle.RootParMotDePasse numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.PasswordAuthentication) → specs.Si (specs.EgalSansCasse texte.now a b specs.yes)
-            (specs.constat types.Regle.MotDePasseAutorise numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.PermitEmptyPasswords) → specs.Si (specs.EgalSansCasse texte.now a b specs.yes)
-            (specs.constat types.Regle.MotDePasseVide numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.PermitUserEnvironment) → specs.Si (¬ (specs.EgalSansCasse texte.now a b specs.no))
-            (specs.constat types.Regle.EnvironnementUtilisateur numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.StrictModes) → specs.Si (specs.EgalSansCasse texte.now a b specs.no)
-            (specs.constat types.Regle.StrictModesCoupe numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.HostbasedAuthentication) → specs.Si (specs.EgalSansCasse texte.now a b specs.yes)
-            (specs.constat types.Regle.HostbasedAutorise numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.IgnoreRhosts) → specs.Si (specs.EgalSansCasse texte.now a b specs.no)
-            (specs.constat types.Regle.RhostsLus numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.Protocol) → specs.Si (specs.Contient texte.now v fv specs.un)
-            (specs.constat types.Regle.ProtocoleUn numero v fv) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.X11Forwarding) → specs.Si (specs.EgalSansCasse texte.now a b specs.yes)
-            (specs.constat types.Regle.X11Autorise numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.LogLevel) → specs.Si (specs.EgalSansCasse texte.now a b specs.quiet)
-            (specs.constat types.Regle.JournalMuet numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.GatewayPorts) → specs.Si
-            ((specs.EgalSansCasse texte.now a b specs.yes) ⊎ (specs.EgalSansCasse texte.now a b specs.clientspecified))
-            (specs.constat types.Regle.PortsPasserelle numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.Ciphers) → specs.Algorithmes texte.now numero v fv constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.Macs) → specs.Algorithmes texte.now numero v fv constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.KexAlgorithms) → specs.Algorithmes texte.now numero v fv constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.HostKeyAlgorithms) → specs.Algorithmes texte.now numero v fv constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.PubkeyAcceptedAlgorithms) → specs.Algorithmes texte.now numero v fv constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.MaxAuthTries) → specs.Si (6 < specs.nombre texte.now a b)
-            (specs.constat types.Regle.EssaisNombreux numero a b) constats.old constats.new)
-        × ((cle ≡ types.sshd-Cle.Include)
-            → constats.new ≡ constats.old ++ [ specs.constat types.Regle.InclusionNonSuivie numero v fv ])
-        × ((cle ≡ types.sshd-Cle.KbdInteractiveAuthentication) → constats.new ≡ constats.old)
-        × ((cle ≡ types.sshd-Cle.UsePam) → constats.new ≡ constats.old)
-        × ((cle ≡ types.sshd-Cle.Match) → constats.new ≡ constats.old)
-    }
+    ensures { specs.Controle texte.now numero cle v fv a b constats.old constats.new }
 {
     match cle {
         Cle::PermitRootLogin => si_vaut(texte, numero, a, b, b"yes", Regle::RootParMotDePasse, constats),
@@ -375,7 +363,54 @@ fn retenir(vues: &mut [Option<Vue>; NOMBRE], k: usize, vue: Vue) -> bool
     }
 }
 
-pub fn analyser(texte: &[u8]) -> Vec<Constat> {
+/// `c` est `Include`.
+fn est_include(c: Cle) -> bool
+    ensures { (result ≡ true) ↔ (c ≡ types.sshd-Cle.Include) }
+{
+    match c {
+        Cle::Include => true,
+        _ => false,
+    }
+}
+
+/// L'effet de la ligne lue `r`, de numéro `numero` : un bloc `Match`
+/// commence, ou l'option est contrôlée, retenue, ou signalée en double.
+fn appliquer(
+    texte: &[u8],
+    numero: usize,
+    r: Option<Ligne>,
+    dans_match: &mut bool,
+    vues: &mut [Option<Vue>; NOMBRE],
+    constats: &mut Vec<Constat>,
+)
+    ensures {
+        specs.LigneLue texte.now numero r dans_match.old vues.old constats.old dans_match.new vues.new constats.new
+    }
+{
+    match r {
+        None => {}
+        Some(l) => match l.cle {
+            None => {}
+            Some(Cle::Match) => *dans_match = true,
+            Some(c) => {
+                let k = indice(c);
+                if *dans_match {
+                    controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, constats);
+                } else if retenir(vues, k, Vue { numero, ligne: l }) {
+                    controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, constats);
+                } else if est_include(c) {
+                    controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, constats);
+                } else {
+                    signaler(constats, Regle::DoublonIgnore, numero, l.valeur, l.fin_valeur);
+                }
+            }
+        },
+    }
+}
+
+pub fn analyser(texte: &[u8]) -> Vec<Constat>
+    ensures { specs.Sshd texte.now result }
+{
     let mut constats = Vec::new();
     let mut vues: [Option<Vue>; NOMBRE] = [None; NOMBRE];
     let mut dans_match = false;
@@ -383,25 +418,8 @@ pub fn analyser(texte: &[u8]) -> Vec<Constat> {
     let mut numero = 1;
     'lignes: while debut <= texte.len() {
         let fin = fin_de_ligne(texte, debut);
-        match lire_ligne(texte, debut, fin) {
-            None => {}
-            Some(l) => match l.cle {
-                None => {}
-                Some(Cle::Match) => dans_match = true,
-                Some(c) => {
-                    let k = indice(c);
-                    if dans_match {
-                        controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, &mut constats);
-                    } else if retenir(&mut vues, k, Vue { numero, ligne: l }) {
-                        controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, &mut constats);
-                    } else if k == indice(Cle::Include) {
-                        controler(texte, numero, c, l.valeur, l.fin_valeur, l.argument, l.fin_argument, &mut constats);
-                    } else {
-                        signaler(&mut constats, Regle::DoublonIgnore, numero, l.valeur, l.fin_valeur);
-                    }
-                }
-            },
-        }
+        let r = lire_ligne(texte, debut, fin);
+        appliquer(texte, numero, r, &mut dans_match, &mut vues, &mut constats);
         if fin == texte.len() {
             break 'lignes;
         }
@@ -412,7 +430,9 @@ pub fn analyser(texte: &[u8]) -> Vec<Constat> {
     constats
 }
 
-fn oui(texte: &[u8], v: Option<Vue>, defaut: bool) -> bool {
+fn oui(texte: &[u8], v: Option<Vue>, defaut: bool) -> bool
+    ensures { (result ≡ true) ↔ specs.Oui texte.now v defaut }
+{
     match v {
         None => defaut,
         Some(v) => egal_sans_casse(texte, v.ligne.argument, v.ligne.fin_argument, b"yes"),
@@ -420,7 +440,9 @@ fn oui(texte: &[u8], v: Option<Vue>, defaut: bool) -> bool {
 }
 
 /// Les règles qui portent sur la configuration globale entière.
-fn globales(texte: &[u8], vues: &[Option<Vue>; NOMBRE], constats: &mut Vec<Constat>) {
+fn globales(texte: &[u8], vues: &[Option<Vue>; NOMBRE], constats: &mut Vec<Constat>)
+    ensures { specs.Globales texte.now vues.now constats.old constats.new }
+{
     let mot_de_passe = vues[indice(Cle::PasswordAuthentication)];
     match mot_de_passe {
         None => signaler(constats, Regle::MotDePasseParDefaut, 0, 0, 0),

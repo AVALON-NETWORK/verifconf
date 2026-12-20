@@ -4,8 +4,8 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from native.List use get_elem?, get_or
-from Rattle.analyse.types use Constat, Regle
+from native.List use get_elem?, get_or, replicate, set
+from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue
 
 -- L'octet à la position `i`, s'il existe.
 abbrev pub octet : List ℕ → ℕ → Option ℕ
@@ -28,9 +28,75 @@ abbrev pub EgalSansCasse : List ℕ → ℕ → ℕ → List ℕ → Type 0
 EgalSansCasse t debut fin mot = (fin ≤ length t) × (debut ≤ fin) × (fin - debut ≡ length mot) × ((i : ℕ) → (x : ℕ) → octet t (debut + i) ≡ Some x → i < length mot → Some (minuscule x) ≡ octet mot i)
 
 
--- Mots de sshd_config, en minuscules.
+-- Mots-clés de sshd_config, en minuscules.
 abbrev pub permitrootlogin : List ℕ
 permitrootlogin = 112 ∷ 101 ∷ 114 ∷ 109 ∷ 105 ∷ 116 ∷ 114 ∷ 111 ∷ 111 ∷ 116 ∷ 108 ∷ 111 ∷ 103 ∷ 105 ∷ 110 ∷ []
+
+abbrev pub passwordauthentication : List ℕ
+passwordauthentication = 112 ∷ 97 ∷ 115 ∷ 115 ∷ 119 ∷ 111 ∷ 114 ∷ 100 ∷ 97 ∷ 117 ∷ 116 ∷ 104 ∷ 101 ∷ 110 ∷ 116 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ []
+
+abbrev pub permitemptypasswords : List ℕ
+permitemptypasswords = 112 ∷ 101 ∷ 114 ∷ 109 ∷ 105 ∷ 116 ∷ 101 ∷ 109 ∷ 112 ∷ 116 ∷ 121 ∷ 112 ∷ 97 ∷ 115 ∷ 115 ∷ 119 ∷ 111 ∷ 114 ∷ 100 ∷ 115 ∷ []
+
+abbrev pub kbdinteractiveauthentication : List ℕ
+kbdinteractiveauthentication = 107 ∷ 98 ∷ 100 ∷ 105 ∷ 110 ∷ 116 ∷ 101 ∷ 114 ∷ 97 ∷ 99 ∷ 116 ∷ 105 ∷ 118 ∷ 101 ∷ 97 ∷ 117 ∷ 116 ∷ 104 ∷ 101 ∷ 110 ∷ 116 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ []
+
+abbrev pub challengeresponseauthentication : List ℕ
+challengeresponseauthentication = 99 ∷ 104 ∷ 97 ∷ 108 ∷ 108 ∷ 101 ∷ 110 ∷ 103 ∷ 101 ∷ 114 ∷ 101 ∷ 115 ∷ 112 ∷ 111 ∷ 110 ∷ 115 ∷ 101 ∷ 97 ∷ 117 ∷ 116 ∷ 104 ∷ 101 ∷ 110 ∷ 116 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ []
+
+abbrev pub usepam : List ℕ
+usepam = 117 ∷ 115 ∷ 101 ∷ 112 ∷ 97 ∷ 109 ∷ []
+
+abbrev pub permituserenvironment : List ℕ
+permituserenvironment = 112 ∷ 101 ∷ 114 ∷ 109 ∷ 105 ∷ 116 ∷ 117 ∷ 115 ∷ 101 ∷ 114 ∷ 101 ∷ 110 ∷ 118 ∷ 105 ∷ 114 ∷ 111 ∷ 110 ∷ 109 ∷ 101 ∷ 110 ∷ 116 ∷ []
+
+abbrev pub strictmodes : List ℕ
+strictmodes = 115 ∷ 116 ∷ 114 ∷ 105 ∷ 99 ∷ 116 ∷ 109 ∷ 111 ∷ 100 ∷ 101 ∷ 115 ∷ []
+
+abbrev pub hostbasedauthentication : List ℕ
+hostbasedauthentication = 104 ∷ 111 ∷ 115 ∷ 116 ∷ 98 ∷ 97 ∷ 115 ∷ 101 ∷ 100 ∷ 97 ∷ 117 ∷ 116 ∷ 104 ∷ 101 ∷ 110 ∷ 116 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ []
+
+abbrev pub ignorerhosts : List ℕ
+ignorerhosts = 105 ∷ 103 ∷ 110 ∷ 111 ∷ 114 ∷ 101 ∷ 114 ∷ 104 ∷ 111 ∷ 115 ∷ 116 ∷ 115 ∷ []
+
+abbrev pub protocol : List ℕ
+protocol = 112 ∷ 114 ∷ 111 ∷ 116 ∷ 111 ∷ 99 ∷ 111 ∷ 108 ∷ []
+
+abbrev pub ciphers : List ℕ
+ciphers = 99 ∷ 105 ∷ 112 ∷ 104 ∷ 101 ∷ 114 ∷ 115 ∷ []
+
+abbrev pub macs : List ℕ
+macs = 109 ∷ 97 ∷ 99 ∷ 115 ∷ []
+
+abbrev pub kexalgorithms : List ℕ
+kexalgorithms = 107 ∷ 101 ∷ 120 ∷ 97 ∷ 108 ∷ 103 ∷ 111 ∷ 114 ∷ 105 ∷ 116 ∷ 104 ∷ 109 ∷ 115 ∷ []
+
+abbrev pub hostkeyalgorithms : List ℕ
+hostkeyalgorithms = 104 ∷ 111 ∷ 115 ∷ 116 ∷ 107 ∷ 101 ∷ 121 ∷ 97 ∷ 108 ∷ 103 ∷ 111 ∷ 114 ∷ 105 ∷ 116 ∷ 104 ∷ 109 ∷ 115 ∷ []
+
+abbrev pub pubkeyacceptedalgorithms : List ℕ
+pubkeyacceptedalgorithms = 112 ∷ 117 ∷ 98 ∷ 107 ∷ 101 ∷ 121 ∷ 97 ∷ 99 ∷ 99 ∷ 101 ∷ 112 ∷ 116 ∷ 101 ∷ 100 ∷ 97 ∷ 108 ∷ 103 ∷ 111 ∷ 114 ∷ 105 ∷ 116 ∷ 104 ∷ 109 ∷ 115 ∷ []
+
+abbrev pub pubkeyacceptedkeytypes : List ℕ
+pubkeyacceptedkeytypes = 112 ∷ 117 ∷ 98 ∷ 107 ∷ 101 ∷ 121 ∷ 97 ∷ 99 ∷ 99 ∷ 101 ∷ 112 ∷ 116 ∷ 101 ∷ 100 ∷ 107 ∷ 101 ∷ 121 ∷ 116 ∷ 121 ∷ 112 ∷ 101 ∷ 115 ∷ []
+
+abbrev pub maxauthtries : List ℕ
+maxauthtries = 109 ∷ 97 ∷ 120 ∷ 97 ∷ 117 ∷ 116 ∷ 104 ∷ 116 ∷ 114 ∷ 105 ∷ 101 ∷ 115 ∷ []
+
+abbrev pub x11forwarding : List ℕ
+x11forwarding = 120 ∷ 49 ∷ 49 ∷ 102 ∷ 111 ∷ 114 ∷ 119 ∷ 97 ∷ 114 ∷ 100 ∷ 105 ∷ 110 ∷ 103 ∷ []
+
+abbrev pub loglevel : List ℕ
+loglevel = 108 ∷ 111 ∷ 103 ∷ 108 ∷ 101 ∷ 118 ∷ 101 ∷ 108 ∷ []
+
+abbrev pub gatewayports : List ℕ
+gatewayports = 103 ∷ 97 ∷ 116 ∷ 101 ∷ 119 ∷ 97 ∷ 121 ∷ 112 ∷ 111 ∷ 114 ∷ 116 ∷ 115 ∷ []
+
+abbrev pub mot-include : List ℕ
+mot-include = 105 ∷ 110 ∷ 99 ∷ 108 ∷ 117 ∷ 100 ∷ 101 ∷ []
+
+abbrev pub mot-match : List ℕ
+mot-match = 109 ∷ 97 ∷ 116 ∷ 99 ∷ 104 ∷ []
 
 abbrev pub yes : List ℕ
 yes = 121 ∷ 101 ∷ 115 ∷ []
@@ -146,3 +212,203 @@ Algorithmes t n debut fin avant apres =
   ((fin ≤ length t) × (debut < fin) × (get_or t debut 0 ≢ 45)
       × Algos (fin - depart t debut) t n (depart t debut) (depart t debut) avant apres)
   ⊎ (¬ ((fin ≤ length t) × (debut < fin) × (get_or t debut 0 ≢ 45)) × (apres ≡ avant))
+
+-- `t[a..b]` n'a que des blancs.
+abbrev pub Blancs : List ℕ → ℕ → ℕ → Type 0
+Blancs t a b = (k : ℕ) → a ≤ k → k < b → blanc (get_or t k 0) ≡ true
+
+-- `r` est le premier octet non blanc de `t[a..fin]`, ou `fin`.
+abbrev pub SauteBlancs : List ℕ → ℕ → ℕ → ℕ → Type 0
+SauteBlancs t a fin r = (a ≤ r) × (r ≤ fin) × Blancs t a r × ((r ≡ fin) ⊎ ((r < fin) × (blanc (get_or t r 0) ≡ false)))
+
+-- `t[a..r]` est `t[a..fin]` sans ses blancs finaux.
+abbrev pub SansBlancsFinaux : List ℕ → ℕ → ℕ → ℕ → Type 0
+SansBlancsFinaux t a fin r = (a ≤ r) × (r ≤ fin) × Blancs t r fin × ((r ≡ a) ⊎ ((a < r) × (blanc (get_or t (r - 1) 0) ≡ false)))
+
+-- `r` termine le mot-clé qui commence à `i` : premier blanc ou `=`, ou `fin`.
+abbrev pub FinCle : List ℕ → ℕ → ℕ → ℕ → Type 0
+FinCle t i fin r = (i ≤ r) × (r ≤ fin)
+  × ((k : ℕ) → i ≤ k → k < r → (blanc (get_or t k 0) ≡ false) × (get_or t k 0 ≢ 61))
+  × ((r ≡ fin) ⊎ ((r < fin) × ((blanc (get_or t r 0) ≡ true) ⊎ (get_or t r 0 ≡ 61))))
+
+-- `r` est le premier blanc de `t[a..fin]`, ou `fin`.
+abbrev pub PremierBlanc : List ℕ → ℕ → ℕ → ℕ → Type 0
+PremierBlanc t a fin r = (a ≤ r) × (r ≤ fin)
+  × ((k : ℕ) → a ≤ k → k < r → blanc (get_or t k 0) ≡ false)
+  × ((r ≡ fin) ⊎ ((r < fin) × (blanc (get_or t r 0) ≡ true)))
+
+-- `r` est le premier octet `c` de `t[a..fin]`, ou `fin`.
+abbrev pub Premier : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Premier t c a fin r = (a ≤ r) × (r ≤ fin) × Sans t c a r × ((r ≡ fin) ⊎ (octet t r ≡ Some c))
+
+-- Le mot-clé `t[i..j]` donne l'option `c` : chaque option a son mot (et ses
+-- alias), casse ignorée ; aucune pour un autre mot.
+abbrev pub Reconnu : List ℕ → ℕ → ℕ → Option sshd-Cle → Type 0
+Reconnu t i j c =
+  ((c ≡ Some sshd-Cle.PermitRootLogin) ↔ (EgalSansCasse t i j permitrootlogin))
+  × ((c ≡ Some sshd-Cle.PasswordAuthentication) ↔ (EgalSansCasse t i j passwordauthentication))
+  × ((c ≡ Some sshd-Cle.PermitEmptyPasswords) ↔ (EgalSansCasse t i j permitemptypasswords))
+  × ((c ≡ Some sshd-Cle.KbdInteractiveAuthentication) ↔ ((EgalSansCasse t i j kbdinteractiveauthentication) ⊎ (EgalSansCasse t i j challengeresponseauthentication)))
+  × ((c ≡ Some sshd-Cle.UsePam) ↔ (EgalSansCasse t i j usepam))
+  × ((c ≡ Some sshd-Cle.PermitUserEnvironment) ↔ (EgalSansCasse t i j permituserenvironment))
+  × ((c ≡ Some sshd-Cle.StrictModes) ↔ (EgalSansCasse t i j strictmodes))
+  × ((c ≡ Some sshd-Cle.HostbasedAuthentication) ↔ (EgalSansCasse t i j hostbasedauthentication))
+  × ((c ≡ Some sshd-Cle.IgnoreRhosts) ↔ (EgalSansCasse t i j ignorerhosts))
+  × ((c ≡ Some sshd-Cle.Protocol) ↔ (EgalSansCasse t i j protocol))
+  × ((c ≡ Some sshd-Cle.Ciphers) ↔ (EgalSansCasse t i j ciphers))
+  × ((c ≡ Some sshd-Cle.Macs) ↔ (EgalSansCasse t i j macs))
+  × ((c ≡ Some sshd-Cle.KexAlgorithms) ↔ (EgalSansCasse t i j kexalgorithms))
+  × ((c ≡ Some sshd-Cle.HostKeyAlgorithms) ↔ (EgalSansCasse t i j hostkeyalgorithms))
+  × ((c ≡ Some sshd-Cle.PubkeyAcceptedAlgorithms) ↔ ((EgalSansCasse t i j pubkeyacceptedalgorithms) ⊎ (EgalSansCasse t i j pubkeyacceptedkeytypes)))
+  × ((c ≡ Some sshd-Cle.MaxAuthTries) ↔ (EgalSansCasse t i j maxauthtries))
+  × ((c ≡ Some sshd-Cle.X11Forwarding) ↔ (EgalSansCasse t i j x11forwarding))
+  × ((c ≡ Some sshd-Cle.LogLevel) ↔ (EgalSansCasse t i j loglevel))
+  × ((c ≡ Some sshd-Cle.GatewayPorts) ↔ (EgalSansCasse t i j gatewayports))
+  × ((c ≡ Some sshd-Cle.Include) ↔ (EgalSansCasse t i j mot-include))
+  × ((c ≡ Some sshd-Cle.Match) ↔ (EgalSansCasse t i j mot-match))
+  × ((c ≡ None) ↔ (¬ (EgalSansCasse t i j permitrootlogin) × ¬ (EgalSansCasse t i j passwordauthentication) × ¬ (EgalSansCasse t i j permitemptypasswords) × ¬ (EgalSansCasse t i j kbdinteractiveauthentication) × ¬ (EgalSansCasse t i j challengeresponseauthentication) × ¬ (EgalSansCasse t i j usepam) × ¬ (EgalSansCasse t i j permituserenvironment) × ¬ (EgalSansCasse t i j strictmodes) × ¬ (EgalSansCasse t i j hostbasedauthentication) × ¬ (EgalSansCasse t i j ignorerhosts) × ¬ (EgalSansCasse t i j protocol) × ¬ (EgalSansCasse t i j ciphers) × ¬ (EgalSansCasse t i j macs) × ¬ (EgalSansCasse t i j kexalgorithms) × ¬ (EgalSansCasse t i j hostkeyalgorithms) × ¬ (EgalSansCasse t i j pubkeyacceptedalgorithms) × ¬ (EgalSansCasse t i j pubkeyacceptedkeytypes) × ¬ (EgalSansCasse t i j maxauthtries) × ¬ (EgalSansCasse t i j x11forwarding) × ¬ (EgalSansCasse t i j loglevel) × ¬ (EgalSansCasse t i j gatewayports) × ¬ (EgalSansCasse t i j mot-include) × ¬ (EgalSansCasse t i j mot-match)))
+
+-- La ligne `t[debut..fin]` (sans son `\n`) lue comme sshd : rien pour une
+-- ligne vide ou un commentaire ; sinon le mot-clé, jusqu'au premier blanc ou
+-- `=` ; la valeur, après les blancs et un `=` éventuel, sans ses blancs
+-- finaux ; son premier argument, entre guillemets ou jusqu'au premier blanc.
+abbrev pub Decoupe : List ℕ → ℕ → ℕ → Option sshd-Ligne → Type 0
+Decoupe t debut fin r =
+  (i : ℕ) × SauteBlancs t debut fin i
+  × ((((i ≡ fin) ⊎ ((i < fin) × (get_or t i 0 ≡ 35))) × (r ≡ None))
+    ⊎ ((i < fin) × (get_or t i 0 ≢ 35) × (l : sshd-Ligne) × (r ≡ Some l)
+      × (j : ℕ) × FinCle t i fin j × Reconnu t i j l.cle
+      × (v0 : ℕ) × SauteBlancs t j fin v0
+      × ((((v0 < fin) × (get_or t v0 0 ≡ 61)) × SauteBlancs t (v0 + 1) fin l.valeur)
+        ⊎ (¬ ((v0 < fin) × (get_or t v0 0 ≡ 61)) × (l.valeur ≡ v0)))
+      × SansBlancsFinaux t l.valeur fin l.fin_valeur
+      × ((((l.valeur < l.fin_valeur) × (get_or t l.valeur 0 ≡ 34))
+            × (l.argument ≡ l.valeur + 1) × Premier t 34 l.argument l.fin_valeur l.fin_argument)
+        ⊎ (¬ ((l.valeur < l.fin_valeur) × (get_or t l.valeur 0 ≡ 34))
+            × (l.argument ≡ l.valeur) × PremierBlanc t l.argument l.fin_valeur l.fin_argument))))
+
+-- La place de chaque option dans le tableau des premières occurrences.
+abbrev pub indice : sshd-Cle → ℕ
+indice c = elim c [
+    sshd-Cle.PermitRootLogin ↦ 0
+  | sshd-Cle.PasswordAuthentication ↦ 1
+  | sshd-Cle.PermitEmptyPasswords ↦ 2
+  | sshd-Cle.KbdInteractiveAuthentication ↦ 3
+  | sshd-Cle.UsePam ↦ 4
+  | sshd-Cle.PermitUserEnvironment ↦ 5
+  | sshd-Cle.StrictModes ↦ 6
+  | sshd-Cle.HostbasedAuthentication ↦ 7
+  | sshd-Cle.IgnoreRhosts ↦ 8
+  | sshd-Cle.Protocol ↦ 9
+  | sshd-Cle.Ciphers ↦ 10
+  | sshd-Cle.Macs ↦ 11
+  | sshd-Cle.KexAlgorithms ↦ 12
+  | sshd-Cle.HostKeyAlgorithms ↦ 13
+  | sshd-Cle.PubkeyAcceptedAlgorithms ↦ 14
+  | sshd-Cle.MaxAuthTries ↦ 15
+  | sshd-Cle.X11Forwarding ↦ 16
+  | sshd-Cle.LogLevel ↦ 17
+  | sshd-Cle.GatewayPorts ↦ 18
+  | sshd-Cle.Include ↦ 19
+  | sshd-Cle.Match ↦ 20 ]
+
+-- Les règles d'une ligne, pour l'option `c`, sa valeur `t[v..fv]` et son
+-- premier argument `t[a..b]`.
+abbrev pub Controle : List ℕ → ℕ → sshd-Cle → ℕ → ℕ → ℕ → ℕ → List Constat → List Constat → Type 0
+Controle t n cle v fv a b avant apres =
+    ((cle ≡ sshd-Cle.PermitRootLogin) → Si (EgalSansCasse t a b yes)
+        (constat Regle.RootParMotDePasse n a b) avant apres)
+    × ((cle ≡ sshd-Cle.PasswordAuthentication) → Si (EgalSansCasse t a b yes)
+        (constat Regle.MotDePasseAutorise n a b) avant apres)
+    × ((cle ≡ sshd-Cle.PermitEmptyPasswords) → Si (EgalSansCasse t a b yes)
+        (constat Regle.MotDePasseVide n a b) avant apres)
+    × ((cle ≡ sshd-Cle.PermitUserEnvironment) → Si (¬ (EgalSansCasse t a b no))
+        (constat Regle.EnvironnementUtilisateur n a b) avant apres)
+    × ((cle ≡ sshd-Cle.StrictModes) → Si (EgalSansCasse t a b no)
+        (constat Regle.StrictModesCoupe n a b) avant apres)
+    × ((cle ≡ sshd-Cle.HostbasedAuthentication) → Si (EgalSansCasse t a b yes)
+        (constat Regle.HostbasedAutorise n a b) avant apres)
+    × ((cle ≡ sshd-Cle.IgnoreRhosts) → Si (EgalSansCasse t a b no)
+        (constat Regle.RhostsLus n a b) avant apres)
+    × ((cle ≡ sshd-Cle.Protocol) → Si (Contient t v fv un)
+        (constat Regle.ProtocoleUn n v fv) avant apres)
+    × ((cle ≡ sshd-Cle.X11Forwarding) → Si (EgalSansCasse t a b yes)
+        (constat Regle.X11Autorise n a b) avant apres)
+    × ((cle ≡ sshd-Cle.LogLevel) → Si (EgalSansCasse t a b quiet)
+        (constat Regle.JournalMuet n a b) avant apres)
+    × ((cle ≡ sshd-Cle.GatewayPorts) → Si
+        ((EgalSansCasse t a b yes) ⊎ (EgalSansCasse t a b clientspecified))
+        (constat Regle.PortsPasserelle n a b) avant apres)
+    × ((cle ≡ sshd-Cle.Ciphers) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.Macs) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.KexAlgorithms) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.HostKeyAlgorithms) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.PubkeyAcceptedAlgorithms) → Algorithmes t n v fv avant apres)
+    × ((cle ≡ sshd-Cle.MaxAuthTries) → Si (6 < nombre t a b)
+        (constat Regle.EssaisNombreux n a b) avant apres)
+    × ((cle ≡ sshd-Cle.Include)
+        → apres ≡ avant ++ [ constat Regle.InclusionNonSuivie n v fv ])
+    × ((cle ≡ sshd-Cle.KbdInteractiveAuthentication) → apres ≡ avant)
+    × ((cle ≡ sshd-Cle.UsePam) → apres ≡ avant)
+    × ((cle ≡ sshd-Cle.Match) → apres ≡ avant)
+
+-- L'effet de la ligne lue `r`, de numéro `n`, sur l'état : `m` dit si un bloc
+-- `Match` a commencé, `vues` garde la première occurrence de chaque option
+-- avant lui. Une ligne `Match` ouvre le bloc. Dans un bloc, chaque option est
+-- contrôlée. Avant, une première occurrence est retenue et contrôlée ; une
+-- répétition est ignorée par sshd et signalée (SSH16), sauf `Include`.
+abbrev pub LigneLue : List ℕ → ℕ → Option sshd-Ligne → Bool → List (Option sshd-Vue) → List Constat
+    → Bool → List (Option sshd-Vue) → List Constat → Type 0
+LigneLue t n r m vues avant m2 vues2 apres = elim r [
+    None ↦ (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
+  | Some l ↦ elim l.cle [
+        None ↦ (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
+      | Some c ↦
+          ((c ≡ sshd-Cle.Match) × (m2 ≡ true) × (vues2 ≡ vues) × (apres ≡ avant))
+          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ true) × (m2 ≡ m) × (vues2 ≡ vues)
+              × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≡ Some None)
+              × (vues2 ≡ set vues (indice c) (Some (record { numero = n; ligne = l; })))
+              × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≢ Some None) × (vues2 ≡ vues)
+              × (((c ≡ sshd-Cle.Include) × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+                ⊎ ((c ≢ sshd-Cle.Include) × (apres ≡ avant ++ [ constat Regle.DoublonIgnore n l.valeur l.fin_valeur ])))) ] ]
+
+-- L'argument de l'occurrence retenue vaut `yes` ; sans occurrence, `defaut`.
+abbrev pub Oui : List ℕ → Option sshd-Vue → Bool → Type 0
+Oui t o defaut = elim o [
+    None ↦ defaut ≡ true
+  | Some w ↦ EgalSansCasse t w.ligne.argument w.ligne.fin_argument yes ]
+
+-- Les règles sur la configuration globale : SSH03 sans PasswordAuthentication ;
+-- SSH05 si PasswordAuthentication vaut no mais que l'authentification
+-- interactive (oui par défaut) passe par PAM (non par défaut).
+abbrev pub Globales : List ℕ → List (Option sshd-Vue) → List Constat → List Constat → Type 0
+Globales t vues avant apres = elim (get_or vues 1 None) [
+    None ↦ apres ≡ avant ++ [ constat Regle.MotDePasseParDefaut 0 0 0 ]
+  | Some p ↦ Si ((EgalSansCasse t p.ligne.argument p.ligne.fin_argument no)
+                  × Oui t (get_or vues 3 None) true × Oui t (get_or vues 4 None) false)
+      (elim (get_or vues 3 None) [
+          None ↦ constat Regle.MotDePasseParPam 0 0 0
+        | Some k ↦ constat Regle.MotDePasseParPam k.numero k.ligne.argument k.ligne.fin_argument ])
+      avant apres ]
+
+-- La ligne qui commence à `debut` finit à `f` : premier `\n`, ou fin du texte.
+abbrev pub FinLigne : List ℕ → ℕ → ℕ → Type 0
+FinLigne t debut f = (debut ≤ f) × (f ≤ length t) × Sans t 10 debut f × ((f ≡ length t) ⊎ (octet t f ≡ Some 10))
+
+-- Le fichier lu ligne à ligne à partir de `debut` (ligne numéro `n`), en `k`
+-- lignes au plus : chaque ligne est découpée puis appliquée ; après la
+-- dernière, les règles globales. Sans ligne restante, rien n'est rendu.
+abbrev pub Lignes : ℕ → List ℕ → ℕ → ℕ → Bool → List (Option sshd-Vue) → List Constat → List Constat → Type 0
+Lignes zero t debut n m vues avant apres = ⊥
+Lignes (suc k) t debut n m vues avant apres =
+  (f : ℕ) × FinLigne t debut f
+  × (r : Option sshd-Ligne) × Decoupe t debut f r
+  × (m2 : Bool) × (vues2 : List (Option sshd-Vue)) × (mid : List Constat) × LigneLue t n r m vues avant m2 vues2 mid
+  × (((f ≡ length t) × Globales t vues2 mid apres) ⊎ ((f < length t) × Lignes k t (f + 1) (n + 1) m2 vues2 mid apres))
+
+-- Les constats de sshd_config pour le texte `t` : lu jusqu'au bout depuis la
+-- première ligne, hors de tout bloc `Match`, sans option vue, sans constat.
+abbrev pub Sshd : List ℕ → List Constat → Type 0
+Sshd t r = (k : ℕ) × Lignes k t 0 1 false (replicate 21 None) [] r

@@ -168,9 +168,10 @@ pub fn fin_de_ligne(texte: &[u8], debut: usize) -> usize
     i
 }
 
+/// Premier octet non blanc de `texte[debut..fin]`, ou `fin`.
 pub fn sauter_blancs(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.SauteBlancs texte.now debut fin result }
 {
     let mut i = debut;
     while i < fin && est_blanc(texte[i]) {
@@ -179,9 +180,10 @@ pub fn sauter_blancs(texte: &[u8], debut: usize, fin: usize) -> usize
     i
 }
 
+/// Fin de `texte[debut..fin]` sans ses blancs finaux.
 pub fn retirer_blancs_finaux(texte: &[u8], debut: usize, fin: usize) -> usize
     requires { debut ≤ fin × fin ≤ length texte.now }
-    ensures { debut ≤ result × result ≤ fin }
+    ensures { specs.SansBlancsFinaux texte.now debut fin result }
 {
     let mut f = fin;
     while f > debut && est_blanc(texte[f - 1]) {
@@ -197,6 +199,18 @@ pub fn fin_mot(texte: &[u8], debut: usize, fin: usize) -> usize
 {
     let mut i = debut;
     while i < fin && est_mot(texte[i]) {
+        i += 1;
+    }
+    i
+}
+
+/// Premier blanc de `texte[debut..fin]`, ou `fin`.
+pub fn premier_blanc(texte: &[u8], debut: usize, fin: usize) -> usize
+    requires { debut ≤ fin × fin ≤ length texte.now }
+    ensures { specs.PremierBlanc texte.now debut fin result }
+{
+    let mut i = debut;
+    while i < fin && !est_blanc(texte[i]) {
         i += 1;
     }
     i

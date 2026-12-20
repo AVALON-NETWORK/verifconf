@@ -104,9 +104,11 @@ Les fonctions de lecture ont en plus une spécification fonctionnelle
 | `nombre` | rend la valeur décimale des chiffres en tête de la portion, plafonnée au plus grand `u64` |
 | `minuscule` | égale la conversion ASCII de la spécification |
 | `sshd::retenir` | une option déjà vue garde sa valeur : sshd retient la première, l'analyse aussi |
-| `sshd::reconnaitre` | rend `PermitRootLogin` si et seulement si le mot-clé vaut `permitrootlogin`, casse ignorée |
+| `sshd::reconnaitre` | chacune des 21 options est rendue si et seulement si le mot-clé vaut son nom (ou un alias), casse ignorée ; aucune pour un autre mot |
+| `sshd::lire_ligne` | le découpage d'une ligne comme sshd : ligne vide ou commentaire, mot-clé jusqu'au premier blanc ou `=`, valeur après un `=` éventuel et sans blancs finaux, premier argument entre guillemets ou jusqu'au premier blanc |
 | `sshd::controler` | pour chaque option, le constat exact de chaque règle d'une ligne (SSH01, SSH02, SSH04, SSH06 à SSH15, GEN01) : règle, ligne et portion, ajouté si et seulement si la valeur le demande (`yes`, `no`, `quiet`, `clientspecified`, un `1` dans `Protocol`, plus de 6 essais) ; rien pour les autres options |
 | `sshd::algorithmes` | SSH11 : un constat par algorithme de la liste (séparée par virgules ou blancs, préfixe `+` ou `^`) qui contient un fragment faible de la liste écrite dans la spécification, aucun pour un retrait (`-`) |
+| `sshd::analyser` | **le résultat entier** : la liste des constats est conforme au modèle `Sshd` de la spécification, qui lit le fichier ligne par ligne, ouvre un bloc à `Match`, retient la première occurrence de chaque option, signale les répétitions (SSH16, sauf `Include`) et applique pour finir les règles globales (SSH03, SSH05) |
 
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
 construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
@@ -118,10 +120,9 @@ séparateur ignoré.
 
 Ce que la preuve ne dit pas :
 
-- que l'analyse entière est **juste** : les règles d'une ligne de sshd sont
-  spécifiées, mais pas encore le découpage d'une ligne en mot-clé et valeur
-  (`lire_ligne`), la boucle qui aiguille les lignes (`analyser`), les règles
-  sur la configuration entière (SSH03, SSH05, SSH16) ni celles de sudoers.
+- que le modèle `Sshd` dit ce que vous attendez : il faut le lire, il est
+  écrit pour cela (`analyse/specs/Lib.antt`) ;
+- rien encore sur la justesse de l'analyse de sudoers, au-delà de la sûreté.
   Cela relève des tests
   (`analyse/src/tests.rt`) et de la comparaison avec une seconde
   implémentation, écrite en Rust ordinaire (`reference/`) : le script
@@ -212,13 +213,15 @@ every function terminates, never panics, never overflows and never reads
 outside the input. The parsing primitives also have proved `ensures`: line end
 and byte search return the first match, comparisons are true exactly when the
 bytes match, a returned position is a real occurrence, an sshd option
-already seen keeps its first value, and every single-line sshd rule (SSH01,
-SSH02, SSH04, SSH06 to SSH15, GEN01) adds exactly the right finding, with its
-line and span, exactly when the option's value calls for it. Loop invariants and measures are in
+already seen keeps its first value. For sshd_config, the whole result is
+proved: `analyser` returns findings that conform to the `Sshd` model in the
+specification, which splits lines like sshd, opens a block at `Match`, keeps
+each option's first occurrence, reports repeats (SSH16) and applies every
+single-line rule and the whole-file rules (SSH03, SSH05). Loop invariants and measures are in
 `analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.
 
-**What is not.** The proof does not yet cover line splitting, the loop that
-dispatches lines, the whole-file rules (SSH03, SSH05, SSH16) or sudoers: unit tests and a
+**What is not.** That the `Sshd` model says what you expect (read it), and
+the correctness of the sudoers analysis beyond safety: unit tests and a
 differential test against an independent plain-Rust
 implementation (`reference/`, `scripts/differentiel.py`) cover that. The
 `cli/` layer (file reading, includes, text and JSON output) is plain Rust and
