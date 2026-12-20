@@ -7,7 +7,7 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 
 ### Modifié
 - L'analyse de `sshd_config` est prouvée entière : la liste des constats est
-  conforme au modèle écrit dans la spécification, pour tout fichier.
+  exactement celle du modèle écrit dans la spécification, pour tout fichier.
 
 ## [0.2.0] - 2026-12-20
 

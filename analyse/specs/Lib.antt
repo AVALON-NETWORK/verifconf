@@ -357,22 +357,28 @@ Controle t n cle v fv a b avant apres =
 -- avant lui. Une ligne `Match` ouvre le bloc. Dans un bloc, chaque option est
 -- contrôlée. Avant, une première occurrence est retenue et contrôlée ; une
 -- répétition est ignorée par sshd et signalée (SSH16), sauf `Include`.
+abbrev pub OptionLue : List ℕ → ℕ → sshd-Ligne → sshd-Cle → Bool → List (Option sshd-Vue) → List Constat
+    → Bool → List (Option sshd-Vue) → List Constat → Type 0
+OptionLue t n l c m vues avant m2 vues2 apres =
+  ((c ≡ sshd-Cle.Match) × (m2 ≡ true) × (vues2 ≡ vues) × (apres ≡ avant))
+  ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ true) × (m2 ≡ m) × (vues2 ≡ vues)
+      × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+  ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≡ Some None)
+      × (vues2 ≡ set vues (indice c) (Some (record { numero = n; ligne = l; })))
+      × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+  ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≢ Some None) × (vues2 ≡ vues)
+      × (((c ≡ sshd-Cle.Include) × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
+        ⊎ ((c ≢ sshd-Cle.Include) × (apres ≡ avant ++ [ constat Regle.DoublonIgnore n l.valeur l.fin_valeur ]))))
+
+abbrev pub CleLue : List ℕ → ℕ → sshd-Ligne → Option sshd-Cle → Bool → List (Option sshd-Vue) → List Constat
+    → Bool → List (Option sshd-Vue) → List Constat → Type 0
+CleLue t n l None m vues avant m2 vues2 apres = (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
+CleLue t n l (Some c) m vues avant m2 vues2 apres = OptionLue t n l c m vues avant m2 vues2 apres
+
 abbrev pub LigneLue : List ℕ → ℕ → Option sshd-Ligne → Bool → List (Option sshd-Vue) → List Constat
     → Bool → List (Option sshd-Vue) → List Constat → Type 0
-LigneLue t n r m vues avant m2 vues2 apres = elim r [
-    None ↦ (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
-  | Some l ↦ elim l.cle [
-        None ↦ (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
-      | Some c ↦
-          ((c ≡ sshd-Cle.Match) × (m2 ≡ true) × (vues2 ≡ vues) × (apres ≡ avant))
-          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ true) × (m2 ≡ m) × (vues2 ≡ vues)
-              × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
-          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≡ Some None)
-              × (vues2 ≡ set vues (indice c) (Some (record { numero = n; ligne = l; })))
-              × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
-          ⊎ ((c ≢ sshd-Cle.Match) × (m ≡ false) × (m2 ≡ m) × (get_elem? vues (indice c) ≢ Some None) × (vues2 ≡ vues)
-              × (((c ≡ sshd-Cle.Include) × Controle t n c l.valeur l.fin_valeur l.argument l.fin_argument avant apres)
-                ⊎ ((c ≢ sshd-Cle.Include) × (apres ≡ avant ++ [ constat Regle.DoublonIgnore n l.valeur l.fin_valeur ])))) ] ]
+LigneLue t n None m vues avant m2 vues2 apres = (m2 ≡ m) × (vues2 ≡ vues) × (apres ≡ avant)
+LigneLue t n (Some l) m vues avant m2 vues2 apres = CleLue t n l l.cle m vues avant m2 vues2 apres
 
 -- L'argument de l'occurrence retenue vaut `yes` ; sans occurrence, `defaut`.
 abbrev pub Oui : List ℕ → Option sshd-Vue → Bool → Type 0
@@ -383,15 +389,18 @@ Oui t o defaut = elim o [
 -- Les règles sur la configuration globale : SSH03 sans PasswordAuthentication ;
 -- SSH05 si PasswordAuthentication vaut no mais que l'authentification
 -- interactive (oui par défaut) passe par PAM (non par défaut).
+abbrev pub MotDePasse : List ℕ → List (Option sshd-Vue) → Option sshd-Vue → List Constat → List Constat → Type 0
+MotDePasse t vues None avant apres = apres ≡ avant ++ [ constat Regle.MotDePasseParDefaut 0 0 0 ]
+MotDePasse t vues (Some p) avant apres =
+  Si ((EgalSansCasse t p.ligne.argument p.ligne.fin_argument no)
+        × Oui t (get_or vues 3 None) true × Oui t (get_or vues 4 None) false)
+    (elim (get_or vues 3 None) [
+        None ↦ constat Regle.MotDePasseParPam 0 0 0
+      | Some k ↦ constat Regle.MotDePasseParPam k.numero k.ligne.argument k.ligne.fin_argument ])
+    avant apres
+
 abbrev pub Globales : List ℕ → List (Option sshd-Vue) → List Constat → List Constat → Type 0
-Globales t vues avant apres = elim (get_or vues 1 None) [
-    None ↦ apres ≡ avant ++ [ constat Regle.MotDePasseParDefaut 0 0 0 ]
-  | Some p ↦ Si ((EgalSansCasse t p.ligne.argument p.ligne.fin_argument no)
-                  × Oui t (get_or vues 3 None) true × Oui t (get_or vues 4 None) false)
-      (elim (get_or vues 3 None) [
-          None ↦ constat Regle.MotDePasseParPam 0 0 0
-        | Some k ↦ constat Regle.MotDePasseParPam k.numero k.ligne.argument k.ligne.fin_argument ])
-      avant apres ]
+Globales t vues avant apres = MotDePasse t vues (get_or vues 1 None) avant apres
 
 -- La ligne qui commence à `debut` finit à `f` : premier `\n`, ou fin du texte.
 abbrev pub FinLigne : List ℕ → ℕ → ℕ → Type 0

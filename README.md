@@ -108,7 +108,7 @@ Les fonctions de lecture ont en plus une spécification fonctionnelle
 | `sshd::lire_ligne` | le découpage d'une ligne comme sshd : ligne vide ou commentaire, mot-clé jusqu'au premier blanc ou `=`, valeur après un `=` éventuel et sans blancs finaux, premier argument entre guillemets ou jusqu'au premier blanc |
 | `sshd::controler` | pour chaque option, le constat exact de chaque règle d'une ligne (SSH01, SSH02, SSH04, SSH06 à SSH15, GEN01) : règle, ligne et portion, ajouté si et seulement si la valeur le demande (`yes`, `no`, `quiet`, `clientspecified`, un `1` dans `Protocol`, plus de 6 essais) ; rien pour les autres options |
 | `sshd::algorithmes` | SSH11 : un constat par algorithme de la liste (séparée par virgules ou blancs, préfixe `+` ou `^`) qui contient un fragment faible de la liste écrite dans la spécification, aucun pour un retrait (`-`) |
-| `sshd::analyser` | **le résultat entier** : la liste des constats est conforme au modèle `Sshd` de la spécification, qui lit le fichier ligne par ligne, ouvre un bloc à `Match`, retient la première occurrence de chaque option, signale les répétitions (SSH16, sauf `Include`) et applique pour finir les règles globales (SSH03, SSH05) |
+| `sshd::analyser` | **le résultat entier** : la liste des constats est exactement celle du modèle `Sshd` de la spécification (prouvé n'en admettre qu'une, `proofs/Unicite.antt`), qui lit le fichier ligne par ligne, ouvre un bloc à `Match`, retient la première occurrence de chaque option, signale les répétitions (SSH16, sauf `Include`) et applique pour finir les règles globales (SSH03, SSH05) |
 
 Les invariants et les mesures sont dans `analyse/proofs/Invariants.antt`. Une
 construction (`bazel build`) qui réussit vaut preuve ; un défaut planté la fait
@@ -214,8 +214,8 @@ outside the input. The parsing primitives also have proved `ensures`: line end
 and byte search return the first match, comparisons are true exactly when the
 bytes match, a returned position is a real occurrence, an sshd option
 already seen keeps its first value. For sshd_config, the whole result is
-proved: `analyser` returns findings that conform to the `Sshd` model in the
-specification, which splits lines like sshd, opens a block at `Match`, keeps
+proved: `analyser` returns exactly the findings of the `Sshd` model in the
+specification (proved to admit a single result), which splits lines like sshd, opens a block at `Match`, keeps
 each option's first occurrence, reports repeats (SSH16) and applies every
 single-line rule and the whole-file rules (SSH03, SSH05). Loop invariants and measures are in
 `analyse/proofs/Invariants.antt`; specifications in `analyse/specs/Lib.antt`.

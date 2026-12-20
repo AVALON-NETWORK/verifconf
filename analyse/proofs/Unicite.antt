@@ -1,0 +1,349 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod Unicite ⦃this_target : ThisTarget⦄ where
+
+-- Chaque modèle de la spécification n'admet qu'un résultat : la sortie de
+-- l'analyse, qui le satisfait, est donc exactement la sienne.
+
+from Rattle.analyse.specs use
+    CleLue, Decoupe, Globales, LigneLue, Lignes, MotDePasse, OptionLue, Sshd, FinCle, FinLigne, Premier, PremierBlanc, Reconnu, SansBlancsFinaux, SauteBlancs, Algorithmes, Algos, Controle, Faible, Si, constat, depart, separateur
+from Rattle.analyse.types use Constat, Regle, sshd-Cle, sshd-Ligne, sshd-Vue
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?, get_or, replicate
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub si-unique : (P : Type 0) (c : Constat) (avant x y : List Constat) → Si P c avant x → Si P c avant y → x ≡ y
+si-unique P c avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [ inl b ↦ a.1 ∙ sym b.1 | inr b ↦ absurd (b.0 a.0) ]
+  | inr a ↦ elim h2 [ inl b ↦ absurd (a.0 b.0) | inr b ↦ a.1 ∙ sym b.1 ] ]
+
+pub algos-unique : (k : ℕ) (t : List ℕ) (n d p : ℕ) (avant x y : List Constat)
+    → Algos k t n d p avant x → Algos k t n d p avant y → x ≡ y
+algos-unique zero t n d p avant x y h1 h2 = si-unique _ _ avant x y h1 h2
+algos-unique (suc k) t n d p avant x y h1 h2 =
+  elim (separateur (get_or t p 0)) as (λ s.
+      elim s [
+          true ↦ ((Faible t d p) × Algos k t n (p + 1) (p + 1) (avant ++ [ constat Regle.AlgorithmeFaible n d p ]) x)
+              ⊎ (¬ (Faible t d p) × Algos k t n (p + 1) (p + 1) avant x)
+        | false ↦ Algos k t n d (p + 1) avant x ]
+      → elim s [
+          true ↦ ((Faible t d p) × Algos k t n (p + 1) (p + 1) (avant ++ [ constat Regle.AlgorithmeFaible n d p ]) y)
+              ⊎ (¬ (Faible t d p) × Algos k t n (p + 1) (p + 1) avant y)
+        | false ↦ Algos k t n d (p + 1) avant y ]
+      → x ≡ y) [
+      true ↦ λ a1 a2. elim a1 [
+          inl a ↦ elim a2 [
+              inl b ↦ algos-unique k t n (p + 1) (p + 1) _ x y a.1 b.1
+            | inr b ↦ absurd (b.0 a.0) ]
+        | inr a ↦ elim a2 [
+              inl b ↦ absurd (a.0 b.0)
+            | inr b ↦ algos-unique k t n (p + 1) (p + 1) avant x y a.1 b.1 ] ]
+    | false ↦ λ a1 a2. algos-unique k t n d (p + 1) avant x y a1 a2 ] h1 h2
+
+pub algorithmes-unique : (t : List ℕ) (n debut fin : ℕ) (avant x y : List Constat)
+    → Algorithmes t n debut fin avant x → Algorithmes t n debut fin avant y → x ≡ y
+algorithmes-unique t n debut fin avant x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦ algos-unique _ t n _ _ avant x y a.3 b.3
+      | inr b ↦ absurd (b.0 (a.0, a.1, a.2)) ]
+  | inr a ↦ elim h2 [
+        inl b ↦ absurd (a.0 (b.0, b.1, b.2))
+      | inr b ↦ a.1 ∙ sym b.1 ] ]
+
+pub controle-unique : (t : List ℕ) (n : ℕ) (cle : sshd-Cle) (v fv a b : ℕ) (avant x y : List Constat)
+    → Controle t n cle v fv a b avant x → Controle t n cle v fv a b avant y → x ≡ y
+controle-unique t n cle v fv a b avant x y h1 h2 =
+  elim cle as (λ c. Controle t n c v fv a b avant x → Controle t n c v fv a b avant y → x ≡ y) [
+      sshd-Cle.PermitRootLogin ↦ λ h1 h2. si-unique _ _ avant x y (h1.0 refl) (h2.0 refl)
+    | sshd-Cle.PasswordAuthentication ↦ λ h1 h2. si-unique _ _ avant x y (h1.1 refl) (h2.1 refl)
+    | sshd-Cle.PermitEmptyPasswords ↦ λ h1 h2. si-unique _ _ avant x y (h1.2 refl) (h2.2 refl)
+    | sshd-Cle.PermitUserEnvironment ↦ λ h1 h2. si-unique _ _ avant x y (h1.3 refl) (h2.3 refl)
+    | sshd-Cle.StrictModes ↦ λ h1 h2. si-unique _ _ avant x y (h1.4 refl) (h2.4 refl)
+    | sshd-Cle.HostbasedAuthentication ↦ λ h1 h2. si-unique _ _ avant x y (h1.5 refl) (h2.5 refl)
+    | sshd-Cle.IgnoreRhosts ↦ λ h1 h2. si-unique _ _ avant x y (h1.6 refl) (h2.6 refl)
+    | sshd-Cle.Protocol ↦ λ h1 h2. si-unique _ _ avant x y (h1.7 refl) (h2.7 refl)
+    | sshd-Cle.X11Forwarding ↦ λ h1 h2. si-unique _ _ avant x y (h1.8 refl) (h2.8 refl)
+    | sshd-Cle.LogLevel ↦ λ h1 h2. si-unique _ _ avant x y (h1.9 refl) (h2.9 refl)
+    | sshd-Cle.GatewayPorts ↦ λ h1 h2. si-unique _ _ avant x y (h1.10 refl) (h2.10 refl)
+    | sshd-Cle.Ciphers ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.11 refl) (h2.11 refl)
+    | sshd-Cle.Macs ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.12 refl) (h2.12 refl)
+    | sshd-Cle.KexAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.13 refl) (h2.13 refl)
+    | sshd-Cle.HostKeyAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.14 refl) (h2.14 refl)
+    | sshd-Cle.PubkeyAcceptedAlgorithms ↦ λ h1 h2. algorithmes-unique t n v fv avant x y (h1.15 refl) (h2.15 refl)
+    | sshd-Cle.MaxAuthTries ↦ λ h1 h2. si-unique _ _ avant x y (h1.16 refl) (h2.16 refl)
+    | sshd-Cle.Include ↦ λ h1 h2. h1.17 refl ∙ sym (h2.17 refl)
+    | sshd-Cle.KbdInteractiveAuthentication ↦ λ h1 h2. h1.18 refl ∙ sym (h2.18 refl)
+    | sshd-Cle.UsePam ↦ λ h1 h2. h1.19 refl ∙ sym (h2.19 refl)
+    | sshd-Cle.Match ↦ λ h1 h2. h1.20 refl ∙ sym (h2.20 refl) ] h1 h2
+
+-- Les positions que décrit la spécification sont uniques.
+bord-saute : (t : List ℕ) (a fin r1 r2 : ℕ) → SauteBlancs t a fin r1 → SauteBlancs t a fin r2 → r1 < r2 → ⊥
+bord-saute t a fin r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ grind (w.1, h2.2 r1 h1.0 lt) ]
+
+pub saute-unique : (t : List ℕ) (a fin r1 r2 : ℕ) → SauteBlancs t a fin r1 → SauteBlancs t a fin r2 → r1 ≡ r2
+saute-unique t a fin r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-saute t a fin r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-saute t a fin r2 r1 h2 h1 gt) ] ]
+
+bord-cle : (t : List ℕ) (a fin r1 r2 : ℕ) → FinCle t a fin r1 → FinCle t a fin r2 → r1 < r2 → ⊥
+bord-cle t a fin r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ elim w.1 [
+        inl b ↦ grind (b, (h2.2 r1 h1.0 lt).0)
+      | inr q ↦ (h2.2 r1 h1.0 lt).1 q ] ]
+
+pub cle-unique : (t : List ℕ) (a fin r1 r2 : ℕ) → FinCle t a fin r1 → FinCle t a fin r2 → r1 ≡ r2
+cle-unique t a fin r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-cle t a fin r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-cle t a fin r2 r1 h2 h1 gt) ] ]
+
+bord-blanc : (t : List ℕ) (a fin r1 r2 : ℕ) → PremierBlanc t a fin r1 → PremierBlanc t a fin r2 → r1 < r2 → ⊥
+bord-blanc t a fin r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ grind (w.1, h2.2 r1 h1.0 lt) ]
+
+pub blanc-unique : (t : List ℕ) (a fin r1 r2 : ℕ) → PremierBlanc t a fin r1 → PremierBlanc t a fin r2 → r1 ≡ r2
+blanc-unique t a fin r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-blanc t a fin r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-blanc t a fin r2 r1 h2 h1 gt) ] ]
+
+bord-premier : (t : List ℕ) (c a fin r1 r2 : ℕ) → Premier t c a fin r1 → Premier t c a fin r2 → r1 < r2 → ⊥
+bord-premier t c a fin r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ h2.2 r1 h1.0 lt w ]
+
+pub premier-unique : (t : List ℕ) (c a fin r1 r2 : ℕ) → Premier t c a fin r1 → Premier t c a fin r2 → r1 ≡ r2
+premier-unique t c a fin r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-premier t c a fin r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-premier t c a fin r2 r1 h2 h1 gt) ] ]
+
+bord-finaux : (t : List ℕ) (a fin r1 r2 : ℕ) → SansBlancsFinaux t a fin r1 → SansBlancsFinaux t a fin r2 → r1 < r2 → ⊥
+bord-finaux t a fin r1 r2 h1 h2 lt = elim h2.3 [
+    inl e ↦ omega only (e, lt, h1.0)
+  | inr w ↦ grind (w.1, h1.2 (r2 - 1) (omega only (lt)) (omega only (lt, h2.1))) ]
+
+pub finaux-unique : (t : List ℕ) (a fin r1 r2 : ℕ) → SansBlancsFinaux t a fin r1 → SansBlancsFinaux t a fin r2 → r1 ≡ r2
+finaux-unique t a fin r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-finaux t a fin r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-finaux t a fin r2 r1 h2 h1 gt) ] ]
+
+bord-ligne : (t : List ℕ) (d r1 r2 : ℕ) → FinLigne t d r1 → FinLigne t d r2 → r1 < r2 → ⊥
+bord-ligne t d r1 r2 h1 h2 lt = elim h1.3 [
+    inl e ↦ omega only (e, lt, h2.1)
+  | inr w ↦ h2.2 r1 h1.0 lt w ]
+
+pub ligne-unique : (t : List ℕ) (d r1 r2 : ℕ) → FinLigne t d r1 → FinLigne t d r2 → r1 ≡ r2
+ligne-unique t d r1 r2 h1 h2 =
+  let cas : (r1 < r2) ⊎ ((r1 ≡ r2) ⊎ (r2 < r1)) = omega in
+  elim cas [
+      inl lt ↦ absurd (bord-ligne t d r1 r2 h1 h2 lt)
+    | inr reste ↦ elim reste [ inl e ↦ e | inr gt ↦ absurd (bord-ligne t d r2 r1 h2 h1 gt) ] ]
+
+-- Un mot-clé ne désigne qu'une option.
+pub reconnu-unique : (t : List ℕ) (i j : ℕ) (c1 c2 : Option sshd-Cle) → Reconnu t i j c1 → Reconnu t i j c2 → c1 ≡ c2
+reconnu-unique t i j c1 c2 h1 h2 =
+  elim c1 as (λ o. Reconnu t i j o → Reconnu t i j c2 → o ≡ c2) [
+      None ↦ λ r1 r2.
+        elim c2 as (λ o. Reconnu t i j o → None ≡ o) [
+            None ↦ λ _. refl
+          | Some k ↦ λ q. absurd (elim k as (λ kk. Reconnu t i j (Some kk) → ⊥) [
+              sshd-Cle.PermitRootLogin ↦ λ q. (r1.21.0 refl).0 (q.0.0 refl)
+            | sshd-Cle.PasswordAuthentication ↦ λ q. (r1.21.0 refl).1 (q.1.0 refl)
+            | sshd-Cle.PermitEmptyPasswords ↦ λ q. (r1.21.0 refl).2 (q.2.0 refl)
+            | sshd-Cle.KbdInteractiveAuthentication ↦ λ q. elim (q.3.0 refl) [ inl e ↦ (r1.21.0 refl).3 e | inr e ↦ (r1.21.0 refl).4 e ]
+            | sshd-Cle.UsePam ↦ λ q. (r1.21.0 refl).5 (q.4.0 refl)
+            | sshd-Cle.PermitUserEnvironment ↦ λ q. (r1.21.0 refl).6 (q.5.0 refl)
+            | sshd-Cle.StrictModes ↦ λ q. (r1.21.0 refl).7 (q.6.0 refl)
+            | sshd-Cle.HostbasedAuthentication ↦ λ q. (r1.21.0 refl).8 (q.7.0 refl)
+            | sshd-Cle.IgnoreRhosts ↦ λ q. (r1.21.0 refl).9 (q.8.0 refl)
+            | sshd-Cle.Protocol ↦ λ q. (r1.21.0 refl).10 (q.9.0 refl)
+            | sshd-Cle.Ciphers ↦ λ q. (r1.21.0 refl).11 (q.10.0 refl)
+            | sshd-Cle.Macs ↦ λ q. (r1.21.0 refl).12 (q.11.0 refl)
+            | sshd-Cle.KexAlgorithms ↦ λ q. (r1.21.0 refl).13 (q.12.0 refl)
+            | sshd-Cle.HostKeyAlgorithms ↦ λ q. (r1.21.0 refl).14 (q.13.0 refl)
+            | sshd-Cle.PubkeyAcceptedAlgorithms ↦ λ q. elim (q.14.0 refl) [ inl e ↦ (r1.21.0 refl).15 e | inr e ↦ (r1.21.0 refl).16 e ]
+            | sshd-Cle.MaxAuthTries ↦ λ q. (r1.21.0 refl).17 (q.15.0 refl)
+            | sshd-Cle.X11Forwarding ↦ λ q. (r1.21.0 refl).18 (q.16.0 refl)
+            | sshd-Cle.LogLevel ↦ λ q. (r1.21.0 refl).19 (q.17.0 refl)
+            | sshd-Cle.GatewayPorts ↦ λ q. (r1.21.0 refl).20 (q.18.0 refl)
+            | sshd-Cle.Include ↦ λ q. (r1.21.0 refl).21 (q.19.0 refl)
+            | sshd-Cle.Match ↦ λ q. absurd ((r1.21.0 refl).22 (q.20.0 refl)) ] q) ] r2
+    | Some k ↦ elim k as (λ kk. Reconnu t i j (Some kk) → Reconnu t i j c2 → Some kk ≡ c2) [
+        sshd-Cle.PermitRootLogin ↦ λ r1 r2. sym (r2.0.1 (r1.0.0 refl))
+        | sshd-Cle.PasswordAuthentication ↦ λ r1 r2. sym (r2.1.1 (r1.1.0 refl))
+        | sshd-Cle.PermitEmptyPasswords ↦ λ r1 r2. sym (r2.2.1 (r1.2.0 refl))
+        | sshd-Cle.KbdInteractiveAuthentication ↦ λ r1 r2. sym (r2.3.1 (r1.3.0 refl))
+        | sshd-Cle.UsePam ↦ λ r1 r2. sym (r2.4.1 (r1.4.0 refl))
+        | sshd-Cle.PermitUserEnvironment ↦ λ r1 r2. sym (r2.5.1 (r1.5.0 refl))
+        | sshd-Cle.StrictModes ↦ λ r1 r2. sym (r2.6.1 (r1.6.0 refl))
+        | sshd-Cle.HostbasedAuthentication ↦ λ r1 r2. sym (r2.7.1 (r1.7.0 refl))
+        | sshd-Cle.IgnoreRhosts ↦ λ r1 r2. sym (r2.8.1 (r1.8.0 refl))
+        | sshd-Cle.Protocol ↦ λ r1 r2. sym (r2.9.1 (r1.9.0 refl))
+        | sshd-Cle.Ciphers ↦ λ r1 r2. sym (r2.10.1 (r1.10.0 refl))
+        | sshd-Cle.Macs ↦ λ r1 r2. sym (r2.11.1 (r1.11.0 refl))
+        | sshd-Cle.KexAlgorithms ↦ λ r1 r2. sym (r2.12.1 (r1.12.0 refl))
+        | sshd-Cle.HostKeyAlgorithms ↦ λ r1 r2. sym (r2.13.1 (r1.13.0 refl))
+        | sshd-Cle.PubkeyAcceptedAlgorithms ↦ λ r1 r2. sym (r2.14.1 (r1.14.0 refl))
+        | sshd-Cle.MaxAuthTries ↦ λ r1 r2. sym (r2.15.1 (r1.15.0 refl))
+        | sshd-Cle.X11Forwarding ↦ λ r1 r2. sym (r2.16.1 (r1.16.0 refl))
+        | sshd-Cle.LogLevel ↦ λ r1 r2. sym (r2.17.1 (r1.17.0 refl))
+        | sshd-Cle.GatewayPorts ↦ λ r1 r2. sym (r2.18.1 (r1.18.0 refl))
+        | sshd-Cle.Include ↦ λ r1 r2. sym (r2.19.1 (r1.19.0 refl))
+        | sshd-Cle.Match ↦ λ r1 r2. sym (r2.20.1 (r1.20.0 refl)) ] ] h1 h2
+
+-- Une ligne n'a qu'un découpage.
+pub decoupe-unique : (t : List ℕ) (d f : ℕ) (r1 r2 : Option sshd-Ligne) → Decoupe t d f r1 → Decoupe t d f r2 → r1 ≡ r2
+decoupe-unique t d f r1 r2 (i1, s1, x1) (i2, s2, x2) =
+  let ei = saute-unique t d f i1 i2 s1 s2 in
+  elim x1 [
+      inl a ↦ elim x2 [
+          inl b ↦ a.1 ∙ sym b.1
+        | inr b ↦ absurd (elim a.0 [
+              inl e ↦ omega only (e, ei, b.0)
+            | inr e ↦ b.1 (subst (λ z. get_or t z 0 ≡ 35) ei e.1) ]) ]
+    | inr a ↦ elim x2 [
+          inl b ↦ absurd (elim b.0 [
+              inl e ↦ omega only (e, ei, a.0)
+            | inr e ↦ a.1 (subst (λ z. get_or t z 0 ≡ 35) (sym ei) e.1) ])
+        | inr b ↦
+            let (lt1, nd1, l1, rq1, j1, fc1, rc1, v1, sv1, va1, sb1, ar1) = a in
+            let (lt2, nd2, l2, rq2, j2, fc2, rc2, v2, sv2, va2, sb2, ar2) = b in
+            let ej = cle-unique t i1 f j1 j2 fc1 (subst (λ z. FinCle t z f j2) (sym ei) fc2) in
+            let ecle = reconnu-unique t i1 j1 l1.cle l2.cle rc1
+              (subst (λ z. Reconnu t i1 z l2.cle) (sym ej) (subst (λ z. Reconnu t z j2 l2.cle) (sym ei) rc2)) in
+            let ev0 = saute-unique t j1 f v1 v2 sv1 (subst (λ z. SauteBlancs t z f v2) (sym ej) sv2) in
+            let eval : l1.valeur ≡ l2.valeur = elim va1 [
+                inl p ↦ elim va2 [
+                    inl q ↦ saute-unique t (v1 + 1) f l1.valeur l2.valeur p.1
+                      (subst (λ z. SauteBlancs t (z + 1) f l2.valeur) (sym ev0) q.1)
+                  | inr q ↦ absurd (q.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 61)) ev0 p.0)) ]
+              | inr p ↦ elim va2 [
+                    inl q ↦ absurd (p.0 (subst (λ z. (z < f) × (get_or t z 0 ≡ 61)) (sym ev0) q.0))
+                  | inr q ↦ p.1 ∙ ev0 ∙ sym q.1 ] ] in
+            let efv = finaux-unique t l1.valeur f l1.fin_valeur l2.fin_valeur sb1
+              (subst (λ z. SansBlancsFinaux t z f l2.fin_valeur) (sym eval) sb2) in
+            let porte : ((l1.valeur < l1.fin_valeur) × (get_or t l1.valeur 0 ≡ 34))
+                → (l2.valeur < l2.fin_valeur) × (get_or t l2.valeur 0 ≡ 34) =
+              λ h. subst (λ z. (z < l2.fin_valeur) × (get_or t z 0 ≡ 34)) eval
+                (subst (λ w. (l1.valeur < w) × (get_or t l1.valeur 0 ≡ 34)) efv h) in
+            let retour : ((l2.valeur < l2.fin_valeur) × (get_or t l2.valeur 0 ≡ 34))
+                → (l1.valeur < l1.fin_valeur) × (get_or t l1.valeur 0 ≡ 34) =
+              λ h. subst (λ z. (z < l1.fin_valeur) × (get_or t z 0 ≡ 34)) (sym eval)
+                (subst (λ w. (l2.valeur < w) × (get_or t l2.valeur 0 ≡ 34)) (sym efv) h) in
+            let earg : (l1.argument ≡ l2.argument) × (l1.fin_argument ≡ l2.fin_argument) = elim ar1 [
+                inl p ↦ elim ar2 [
+                    inl q ↦
+                      let ea = p.1 ∙ ap (λ z. z + 1) eval ∙ sym q.1 in
+                      (ea, premier-unique t 34 l1.argument l1.fin_valeur l1.fin_argument l2.fin_argument p.2
+                        (subst (λ z. Premier t 34 z l1.fin_valeur l2.fin_argument) (sym ea)
+                          (subst (λ w. Premier t 34 l2.argument w l2.fin_argument) (sym efv) q.2)))
+                  | inr q ↦ absurd (q.0 (porte p.0)) ]
+              | inr p ↦ elim ar2 [
+                    inl q ↦ absurd (p.0 (retour q.0))
+                  | inr q ↦
+                      let ea = p.1 ∙ eval ∙ sym q.1 in
+                      (ea, blanc-unique t l1.argument l1.fin_valeur l1.fin_argument l2.fin_argument p.2
+                        (subst (λ z. PremierBlanc t z l1.fin_valeur l2.fin_argument) (sym ea)
+                          (subst (λ w. PremierBlanc t l2.argument w l2.fin_argument) (sym efv) q.2))) ] ] in
+            let el : l1 ≡ l2 = grind (ecle, eval, efv, earg.0, earg.1) in
+            rq1 ∙ ap Some el ∙ sym rq2 ] ]
+
+-- Une ligne lue n'a qu'un effet.
+pub option-unique : (t : List ℕ) (n : ℕ) (l : sshd-Ligne) (c : sshd-Cle) (m : Bool) (vues : List (Option sshd-Vue))
+    (avant : List Constat) (m2 m3 : Bool) (v2 v3 : List (Option sshd-Vue)) (x y : List Constat)
+    → OptionLue t n l c m vues avant m2 v2 x → OptionLue t n l c m vues avant m3 v3 y
+    → (m2 ≡ m3) × (v2 ≡ v3) × (x ≡ y)
+option-unique t n l c m vues avant m2 m3 v2 v3 x y h1 h2 = elim h1 [
+    inl a ↦ elim h2 [
+        inl b ↦ (a.1 ∙ sym b.1, a.2 ∙ sym b.2, a.3 ∙ sym b.3)
+      | inr b ↦ absurd (elim b [ inl q ↦ q.0 a.0 | inr q ↦ elim q [ inl w ↦ w.0 a.0 | inr w ↦ w.0 a.0 ] ]) ]
+  | inr a1 ↦ elim a1 [
+      inl a ↦ elim h2 [
+          inl b ↦ absurd (a.0 b.0)
+        | inr b1 ↦ elim b1 [
+            inl b ↦ (a.2 ∙ sym b.2, a.3 ∙ sym b.3, controle-unique _ _ _ _ _ _ _ _ x y a.4 b.4)
+          | inr b2 ↦ absurd (elim b2 [ inl b ↦ grind (a.1, b.1) | inr b ↦ grind (a.1, b.1) ]) ] ]
+    | inr a2 ↦ elim a2 [
+        inl a ↦ elim h2 [
+            inl b ↦ absurd (a.0 b.0)
+          | inr b1 ↦ elim b1 [
+              inl b ↦ absurd (grind (a.1, b.1))
+            | inr b2 ↦ elim b2 [
+                inl b ↦ (a.2 ∙ sym b.2, a.4 ∙ sym b.4, controle-unique _ _ _ _ _ _ _ _ x y a.5 b.5)
+              | inr b ↦ absurd (b.3 a.3) ] ] ]
+      | inr a ↦ elim h2 [
+            inl b ↦ absurd (a.0 b.0)
+          | inr b1 ↦ elim b1 [
+              inl b ↦ absurd (grind (a.1, b.1))
+            | inr b2 ↦ elim b2 [
+                inl b ↦ absurd (a.3 b.3)
+              | inr b ↦ (a.2 ∙ sym b.2, a.4 ∙ sym b.4, elim a.5 [
+                    inl p ↦ elim b.5 [
+                        inl q ↦ controle-unique _ _ _ _ _ _ _ _ x y p.1 q.1
+                      | inr q ↦ absurd (q.0 p.0) ]
+                  | inr p ↦ elim b.5 [
+                        inl q ↦ absurd (p.0 q.0)
+                      | inr q ↦ p.1 ∙ sym q.1 ] ]) ] ] ] ] ] ]
+
+pub cle-lue-unique : (t : List ℕ) (n : ℕ) (l : sshd-Ligne) (o : Option sshd-Cle) (m : Bool) (vues : List (Option sshd-Vue))
+    (avant : List Constat) (m2 m3 : Bool) (v2 v3 : List (Option sshd-Vue)) (x y : List Constat)
+    → CleLue t n l o m vues avant m2 v2 x → CleLue t n l o m vues avant m3 v3 y
+    → (m2 ≡ m3) × (v2 ≡ v3) × (x ≡ y)
+cle-lue-unique t n l None m vues avant m2 m3 v2 v3 x y h1 h2 = (h1.0 ∙ sym h2.0, h1.1 ∙ sym h2.1, h1.2 ∙ sym h2.2)
+cle-lue-unique t n l (Some c) m vues avant m2 m3 v2 v3 x y h1 h2 = option-unique t n l c m vues avant m2 m3 v2 v3 x y h1 h2
+
+pub lue-unique : (t : List ℕ) (n : ℕ) (r : Option sshd-Ligne) (m : Bool) (vues : List (Option sshd-Vue))
+    (avant : List Constat) (m2 m3 : Bool) (v2 v3 : List (Option sshd-Vue)) (x y : List Constat)
+    → LigneLue t n r m vues avant m2 v2 x → LigneLue t n r m vues avant m3 v3 y
+    → (m2 ≡ m3) × (v2 ≡ v3) × (x ≡ y)
+lue-unique t n None m vues avant m2 m3 v2 v3 x y h1 h2 = (h1.0 ∙ sym h2.0, h1.1 ∙ sym h2.1, h1.2 ∙ sym h2.2)
+lue-unique t n (Some l) m vues avant m2 m3 v2 v3 x y h1 h2 = cle-lue-unique t n l l.cle m vues avant m2 m3 v2 v3 x y h1 h2
+
+pub mot-de-passe-unique : (t : List ℕ) (vues : List (Option sshd-Vue)) (o : Option sshd-Vue) (avant x y : List Constat)
+    → MotDePasse t vues o avant x → MotDePasse t vues o avant y → x ≡ y
+mot-de-passe-unique t vues None avant x y h1 h2 = h1 ∙ sym h2
+mot-de-passe-unique t vues (Some p) avant x y h1 h2 = si-unique _ _ avant x y h1 h2
+
+-- Le fichier entier n'a qu'une liste de constats.
+pub lignes-unique : (k1 k2 : ℕ) (t : List ℕ) (d n : ℕ) (m : Bool) (vues : List (Option sshd-Vue)) (avant x y : List Constat)
+    → Lignes k1 t d n m vues avant x → Lignes k2 t d n m vues avant y → x ≡ y
+lignes-unique zero k2 t d n m vues avant x y h1 h2 = absurd h1
+lignes-unique (suc k1) zero t d n m vues avant x y h1 h2 = absurd h2
+lignes-unique (suc k1) (suc k2) t d n m vues avant x y (f1, F1, r1, D1, m21, v21, c21, L1, E1) (f2, F2, r2, D2, m22, v22, c22, L2, E2) =
+  let ef = ligne-unique t d f1 f2 F1 F2 in
+  let er = decoupe-unique t d f1 r1 r2 D1 (subst (λ z. Decoupe t d z r2) (sym ef) D2) in
+  let (em, ev, ec) = lue-unique t n r1 m vues avant m21 m22 v21 v22 c21 c22 L1
+    (subst (λ z. LigneLue t n z m vues avant m22 v22 c22) (sym er) L2) in
+  elim E1 [
+      inl a ↦ elim E2 [
+          inl b ↦ mot-de-passe-unique t v21 (get_or v21 1 None) c21 x y a.1
+            (subst (λ z. Globales t z c21 y) (sym ev) (subst (λ z. Globales t v22 z y) (sym ec) b.1))
+        | inr b ↦ absurd (omega only (a.0, b.0, ef)) ]
+    | inr a ↦ elim E2 [
+          inl b ↦ absurd (omega only (a.0, b.0, ef))
+        | inr b ↦ lignes-unique k1 k2 t (f1 + 1) (n + 1) m21 v21 c21 x y a.1
+            (subst (λ z. Lignes k2 t (z + 1) (n + 1) m21 v21 c21 y) (sym ef)
+              (subst (λ z. Lignes k2 t (f2 + 1) (n + 1) z v21 c21 y) (sym em)
+                (subst (λ z. Lignes k2 t (f2 + 1) (n + 1) m22 z c21 y) (sym ev)
+                  (subst (λ z. Lignes k2 t (f2 + 1) (n + 1) m22 v22 z y) (sym ec) b.1)))) ] ]
+
+-- Le modèle de sshd_config ne rend qu'une liste de constats pour un texte :
+-- celle que rend `analyser`.
+pub sshd-unique : (t : List ℕ) (x y : List Constat) → Sshd t x → Sshd t y → x ≡ y
+sshd-unique t x y (k1, h1) (k2, h2) = lignes-unique k1 k2 t 0 1 false (replicate 21 None) [] x y h1 h2
