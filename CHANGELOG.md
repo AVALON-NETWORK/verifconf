@@ -5,6 +5,10 @@ Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 
 ## [Non publié]
 
+### Modifié
+- README : installation du binaire en tête, anglais dans son propre fichier,
+  détail des preuves dans `docs/preuves.md`.
+
 ## [0.3.1] - 2026-12-20
 
 ### Corrigé
